@@ -4,239 +4,88 @@ Part of the runner protocol. [docs/protocol.md](../protocol.md) has the rules fo
 
 ## Tools for agents
 
-Every CLI the runner starts knows which thread it belongs to, two ways: the
-`threadbear` MCP server for the agent itself, and environment variables for
-the commands it runs (`tb`, the deploy script). Both name the same thread.
+Every CLI knows its thread via the `threadbear` MCP server
+(`runner/src/threadbear-mcp.ts`, bound to the calling thread) and environment
+variables. See `runner/src/threadbear-mcp.ts` for tool schemas,
+`runner/test/unit/mcp-compat.test.ts` for resumed-session argument compatibility,
+and `runner/src/experiments/memoryVault.md` for `remember`/`propose_rule`
+(excluded from coordinators/helpers).
 
-Every session, Claude or Codex, gets an MCP server called `threadbear`
-(`runner/src/threadbear-mcp.ts`), bound to its own thread, so an agent can
-drive Threadbear itself: `list_threads`, `read_thread`, `list_accounts`,
-`create_thread`, `send_message`, `update_thread`, `move_thread`,
-`interrupt_thread`, `delete_thread`, `schedule_message`,
-`list_schedules`, `update_schedule` and `delete_schedule` (see Schedules),
-and `list_projects`, `read_project`, `create_project`, `update_project`,
-`join_project` and `leave_project` (see Projects), and `pin` and
-`unpin` (see Highlights), `show_panel` (see Showing panels), and
-`wait_for_app_restart` (see App restarts). With the memoryVault experiment
-on, also `remember` (saves a topic to the memory vault: `scope` `repo`,
-`project` or `global`, `project`, `topic`, `type`, `hook`, `text`) and
-`propose_rule` (`scope` `global` or `project`, `project`, `topic`, an
-existing topic's name or a new lowercase one, for a global rule topic once
-a `RULES.md` is approved,
-`rule`, one line: only ever a proposal the user approves, which appends just that line; its answer says when he gets
-an Add or Skip card for it under the reply, which the runner adds, so the
-agent doesn't ask about it itself: needs-you.md, "Rule asks"; one already in
-the rules isn't proposed again), neither for coordinators or their helpers
-(runner/src/experiments/memoryVault.md has who reaches live memory and who
-only `memory-offers/`).
-`list_accounts` shows each account's provider, note and room left, then
-the pools with their logins and room, and which pool a new thread starts
-on; `create_thread` and `move_thread` take Codex accounts, and
-`create_thread` and `update_thread` take a `pool` (an id or title;
-`update_thread`'s `null` or `"pin"` pins the thread to its login). They call the same runner methods as
-the requests above, so once a restart has begun `create_thread` and
-`send_message` get its "send again in a moment" too. Messages an agent sends
-to another thread (or as a new thread's first message) start with a line
-saying which thread sent them, `[Sent by the agent in the thread "<title>"
-(<id8>)]` (on one line); the app draws such a message as a card from that
-thread rather than as Mike's, folded to its first sentence until opened.
-`send_message` takes an optional `subject`, which the runner puts first,
-bold on a line of its own (asterisks taken out, one line, at most 120
-characters), so the folded line shows it. The `then` a thread's agent gives
-`move_thread` starts with `[Sent by the agent before moving to <folder>]`
-instead, and the app draws it as a card from the thread's own agent. The
-runner doesn't take either kind for Mike's: they leave reviews open and
-don't stop a turn for a waiting login switch, and `read_thread` and the
-handoff note label them as the agent's. `delete_thread` always asks for approval,
-even in a thread with full access. Outside full access the tools that
-change something or act elsewhere ask too (`pin`, `show_options` and
-`show_panel` among them, as they can open a URL or a panel that runs
-commands), and the ones that only read or end the turn
-(`NEVER_ASK_TOOLS`: `end_turn`, the list and read tools, `unpin`,
-`ask_secret`) never do, in any mode. No tool can delete, interrupt, snooze
-or archive the thread that's calling it; `tb` inside a thread refuses the
-same.
+**Framing and self-protection.** Tools invoke the same runner methods as RPCs
+(`create_thread`/`send_message` return `-32020` once a restart starts).
+Cross-thread and new-thread first messages start with one line
+`[Sent by the agent in the thread "<title>" (<id8>)]` (optional `subject` bold
+on line 1, asterisks stripped, <=120 chars); `move_thread`'s `then` uses
+`[Sent by the agent before moving to <folder>]`. Neither counts as user input
+(drawn as folded agent cards; reviews stay open; waiting login switches are not
+preempted; labeled as agent in `read_thread`/handoffs). `delete_thread` always
+asks approval, even on `full`. Below `full`, mutating/external tools (`pin`,
+`show_options`, `show_panel`, etc.) ask; `NEVER_ASK_TOOLS` (`end_turn`,
+list/read tools, `unpin`, `ask_secret`) never ask. No tool (nor `tb` in a
+thread) can delete, interrupt, snooze, or archive its own thread. Runner
+restarts are RPC-only (`runner.restart`).
 
-Raising access. From a thread whose mode isn't `full`, a call that would let
-something run with more access than the caller has puts up its own
-`approval.requested` (options `["allow", "deny"]`, the title saying what it
-would do) and waits for it, whatever the CLI's rules or Auto's classifier
-said about the tool: `update_thread` or `update_schedule` setting a mode
-above the target's (`ask` < `auto` < `full`), `create_thread` or a
-`new_thread` `schedule_message` with a mode above the caller's,
-`create_thread` or a `new_thread` `schedule_message` on another runner with
-a mode above Ask (that runner can't check the caller again once it has the
-request, so a lowering meanwhile couldn't stop it; a thread's own key is
-refused the same),
-`send_message`, `move_thread`, `schedule_message` or `update_thread`'s
-`title` to a thread with more access than the caller (a title reaches its
-agent and others', as in list_threads; `tb` refuses the
-same rename), `join_project` putting such a thread in a project,
-`update_project` changing the title, goals, state, notes or folders of a
-project such a thread is in (by the project's list or the thread's own), `move_thread` of a thread a schedule's check runs for
-(the check runs in its folder), `update_schedule` changing the text, title, time,
-folder or paused state of a schedule whose runs are above the caller or that
-has a check, and any `check`. A project-update approval names the current
-project as `{ title, id }` in its input, separately from any proposed new
-`title`. A thread's access there is the most its agent
-has now (`Runner.accessOf`): its mode, or more while a turn that had more is
-still running, as a Codex turn keeps the mode it started with. Setting the
-mode a thread or schedule already has is left out of the write, so it can't
-raise it back if it lands after the mode was lowered. `schedule_message`,
-`create_thread` and `update_project` read the caller's mode again just
-before they make or change anything, and a caller lowered while one waited
-(on a folder, a card, a login) is refused; the schedule and the thread
-carry the mode the call was allowed at to the scheduler and the runner,
-which check it once more as they save, and a thread started on another
-runner is checked just before the request goes (Daybreak finding 222). With
-schedules in the backend, a thread's new schedule is checked again once the
-backend has it, and deleted if its maker was lowered meanwhile: it goes
-there paused, is resumed only after that check, and is checked once more
-after the resume (this runner doesn't run it until then; one for another
-runner has its first run a minute out at the soonest, so that check comes
-first). A save that fails takes it out again, or leaves it paused. Until
-that last check it's in `schedule-activating.json`, so a runner that
-restarts or takes over checks it before running it, and Run now and a run
-asked for from another runner wait for it too. An
-`update_project` with no card still sets the brief's ceiling to the
-caller's mode, so a thread raised later isn't told it at the start of its
-sessions (projects.md, "Brief ceilings"). Without a `permissionMode`, a thread such a
-caller starts or schedules gets the caller's mode, not `full`. A folder on a card is where it
-really leads, links followed, and that's the folder used; one that leads
-elsewhere by the time Mike answers is refused (full access callers keep
-the path as written). `join_project`'s card shows the project's whole
-brief (title, folders, goals, state, notes, links), and one
-that changed while the card was up is refused; `update_project` asks for
-links too. A project with a folder that's a link can't
-be joined to such a thread this way at all, as the link can be pointed
-elsewhere after the card; Mike can do it himself. A message's sender line is
-on its card, one line, and goes as shown. A card shows every argument of the call whole, never a
-first part of one: a string longer than an event takes (16 KB) is refused
-with no card. Denied or
-expired, nothing changes and the tool says so; a message from Mike declines
-it. Lowering a mode never asks, except another thread's that has more access than the caller (it would let its schedules be deleted), and a `full` thread is never asked. There's no tool for restarting the runner: that's `runner.restart`.
+**Raising access.** Below `full`, any call that could run or mutate work at
+higher access (`ask` < `auto` < `full`) puts up `approval.requested` (`["allow",
+"deny"]`) regardless of CLI/Auto rules: raising thread/schedule mode;
+creating/scheduling above caller's mode (or on another runner above `ask`;
+thread keys refuse the same); messaging, moving, scheduling, or renaming
+(`title`, refused in `tb` too) a higher-access thread; joining one to a project
+or editing `title`/`goals`/`state`/`notes`/`folders`/`links` of a project
+containing one; moving a checked-schedule thread; editing a higher-access or
+checked schedule; setting any `check`; or lowering a higher-access thread's
+mode. Effective access (`Runner.accessOf`) is max(saved mode, running turn
+mode). No-op mode writes are omitted; omitted `permissionMode` inherits caller's
+mode. Caller mode re-verifies before mutation and on save (Convex schedules start
+paused in `schedule-activating.json` and resume only after verification);
+lowering while waiting refuses. Card-less `update_project` still caps brief
+ceilings (projects.md, "Brief ceilings"). Cards resolve folder symlinks and
+re-verify on approval (symlink project folders cannot join higher-access threads
+via cards); `join_project` shows the full brief and refuses on drift;
+`update_project` separates current `{ title, id }` from proposed `title`;
+arguments >16 KB refuse without truncation. Denial, expiry, or user input aborts.
 
-Other runners' threads, as the Mac's sidebar has them (`remoteThreads.list`),
-reach the tools through the relay (see "Other runners' threads through the
-backend"), so only on the owner key: `list_threads` lists and searches them
-with this runner's (the same lists and the same word match on title and
-preview), each row's flags ending `on <runner name>`; `read_thread` reads
-one's messages from `threads.events` in relay seqs (its settings say the
-runner, and tool output stays there; like the app's view, it still has
-messages an edit there took out, as `thread.rewound` isn't mirrored);
-`send_message` sends with `threads.send`, and says the message is queued
-rather than sent when that runner hasn't taken it (`queued`). A thread id or prefix is looked for in both, and one that
-fits threads in both is refused like any other. `interrupt_thread` stops
-one with `threads.interrupt`, and `update_thread` snoozes, wakes,
-archives or unarchives one with `threads.update` (an archive with
-`archivedBy: "agent"`, below); its title, model, pool and mode stay with
-that runner, which alone knows whether Mike named it, and snoozing until
-the next release isn't asked of it. `move_thread` and `delete_thread`
-say it's on that runner rather than that it's missing. A
-runner that isn't watching the list (no app connected lately) starts the
-watch and waits up to 3 seconds for its answer, rows and all (a refusal or
-an error ends the wait); one that runs out isn't waited for again for a
-minute. A draining runner has stopped its sync, so its kept turns ask the
-primary instead: `remoteThreads.list` with `forTools: true` over its link
-for the list (the primary answers as for its own tools, the wait
-included), and the other calls passed on to the primary, whose relay
-takes them as it does the Mac app's. With sync off, a runner key or the backend failing, they see this
-runner's threads only.
+**Remote threads.** Under an owner key, `list_threads`, `read_thread`,
+`send_message`, `interrupt_thread`, and `update_thread` (snooze/wake/archive/
+unarchive, `archivedBy: "agent"`) reach remote runners via Convex relay
+(`remoteThreads.list`, `threads.*`; `move_thread`/`delete_thread` name the
+owning runner). Draining runners proxy remote calls to primary (`forTools: true`).
+
+**Environment variables** (captured at CLI start; `bin/` prepended to `PATH` via
+`<data dir>/runner/current/bin` for Unix releases or own `bin/` from
+source/Windows):
 
 | Variable | Value |
 |---|---|
-| `THREADBEAR_THREAD_ID` | the id of the thread the CLI belongs to |
-| `THREADBEAR_HOME` | the runner's data dir, where `tb` looks for a runner (agents may point it at a dev runner) |
-| `THREADBEAR_RUNNER_HOME` | the runner's data dir too, which agents never change: the scripts' guards against restarting the runner a thread runs on go by it |
-| `THREADBEAR_RUNNER_VERSION` | the runner's version, as in `hello` |
-| `THREADBEAR_MEDIA_DIR` | the thread's media folder (`<data dir>/threads/<id>/media`): the only place a shared page's pictures come from (see "Sharing") |
-| `THREADBEAR_NODE` | the Node binary the runner runs on, so the repo's scripts a thread runs (`check.sh`, `tb land`, `deploy-runner.sh`, a worktree's setup) use the same one (`runner/scripts/find-node.sh`) |
+| `THREADBEAR_THREAD_ID` | Calling thread ID |
+| `THREADBEAR_HOME` | Runner data dir for `tb` (agents may repoint at dev runner) |
+| `THREADBEAR_RUNNER_HOME` | Runner data dir for self-restart guards (immutable) |
+| `THREADBEAR_RUNNER_VERSION` | Runner version at CLI start |
+| `THREADBEAR_MEDIA_DIR` | `<data dir>/threads/<id>/media` (sole source for shared images) |
+| `THREADBEAR_NODE` | Node binary running the runner (`runner/scripts/find-node.sh`) |
 
-The runner also puts a `bin/` with `tb` in it at the front of `PATH`, so a
-bare `tb` in a thread is the `tb` that matches the runner: on macOS and
-Linux a release's runner gives `<data dir>/runner/current/bin`, the link each
-deploy and rollback moves, so a CLI that outlives the runner that started it
-still gets the release this Mac runs now; a runner run from source, and any
-runner on Windows, gives its own `bin/`. Like every variable here, the
-value is from when the CLI started: `THREADBEAR_RUNNER_VERSION` is the
-version of the runner that started it, which may since have updated.
-
-**Work another open thread has.** `end_turn` adds one more once-a-turn
-refusal (the others are in needs-you.md), naming the other threads by id only
-(`thread:<id>`; their titles and cards are other agents' words). A thread
-another thread, a schedule or a tool started (`startedBy`) that sent a message
-this turn to an open thread other than the thread that started it (a
-schedule's run counts the thread that booked it as an owner too), and isn't
-archiving, snoozing or waiting on threads, is refused with `Not ended: this turn
-you passed work to another thread that is still open` (`handoffNudge`):
-anything left for Mike goes to that thread, and this one ends archived.
-Otherwise a turn with a message from Mike linking a whole thread id
-(`thread:<uuid>`, not another agent's message) still waiting on him (card
-`needs: "you"`, not archived), that it didn't message this turn, is refused with
-`Not ended: the user pointed you this turn at another thread that is still
-waiting on them` (`settledElsewhereNudge`): if its work settles that one, it
-tells it so. Otherwise a turn ending with needs `"nothing"`, not put
-away, with a message from another thread in it (send_message's
-`[Sent by the agent in the thread ...]` line; not a report from a thread it
-started, here or on another Mac, nor the brief it was started with; with
-nothing else putting it away) is refused with `Not ended: another thread messaged you this turn`
-(`settledHereNudge`): if that message says its work is done or handled there,
-it ends with `archive: true` (end_turn's `archive` says so too). Only one of the
-three comes a turn. In such a turn without a message from Mike, `archive: true`
-over a reply to his own message he hasn't read (Quiet inbox's
-`unseenAnswerWhy`) is refused every time (`KEEPS_ANSWER`), and the runner keeps
-the thread in the inbox if one gets through, with the note `Kept in the inbox,
-not archived: ...` (`Runner.threadMessages`, `hidesUnseenAnswer`). Coordinators, their hidden
-helpers and sub-agents' calls are left alone. `schedule_message` likewise
-refuses, once a turn, a one-off (`when`) `new_thread` schedule that isn't
-starred or for another runner (`scheduleHereNudge`), as a check on the
-thread's own work belongs in that thread. Since 5 Dec 2026: on 3 and 4 Dec Mike
-opened such threads four times to say another thread had it.
+**Handoff nudges.** Once per turn (`thread:<id>` only), `end_turn` nudges on
+unhandled handoffs (`handoffNudge`), unmessaged linked waiting threads
+(`settledElsewhereNudge`), or unarchived peer-messaged `needs: "nothing"` turns
+(`settledHereNudge`), and `schedule_message` nudges against unstarred local
+one-off `new_thread` schedules (`scheduleHereNudge`). Archiving over an unread
+reply to the user (`KEEPS_ANSWER`) is always refused.
 
 ## Agent plugins
 
-Support for local [agent-plugins.org](https://agent-plugins.org/) v1.0.0
-folders (`runner/src/agent-plugins.ts`), managed in Settings > Plugins. It was
-the `agentPlugins` experiment until 5 Dec 2026.
+Local [agent-plugins.org](https://agent-plugins.org/) v1.0.0 folders
+(`runner/src/agent-plugins.ts`, Settings > Plugins; schemas in
+`runner/src/protocol.ts`, `runner/test/unit/rpc-registry.test.ts`):
 
-- **`plugins.list`** `{}` -> `{ enabled: boolean, plugins: PluginView[] }`
-  (`enabled` is always `true` now, kept for tolerance).
-  Each entry carries `id`, `dir`, `name`, optional `version` and
-  `description`, `enabled`, `valid`, `trustState` (`"not-needed"`,
-  `"untrusted"`, `"changed"`, `"trusted"`), `mcpCommands`, `skills`,
-  `mcpServers`, `ignoredExtensions`, `warnings` and `errors`.
-- **`plugins.add`** `{ dir }` -> `{ plugin, list }`. Validates `plugin.json`,
-  `skills/` and `mcp.json` under v1.0.0. Skills-only plugins start enabled;
-  plugins declaring MCP servers start disabled until trusted.
-- **`plugins.trust`** `{ id, enable? }` -> `PluginsListResponse`. Records a
-  SHA-256 digest over `mcp.json` and referenced local plugin files, and turns
-  the plugin on unless `enable` is `false`. Editing `mcp.json` or a bundled
-  script moves `trustState` to `"changed"` and stops MCP injection until
-  trusted again.
-- **`plugins.setEnabled`** `{ id, enabled }` -> `PluginsListResponse`. Refuses
-  enabling an invalid, untrusted or changed plugin.
-- **`plugins.remove`** `{ id }` -> `PluginsListResponse`. Unlinks managed
-  skill symlinks and removes the plugin from `agent-plugins.json`.
-- **`plugins.reload`** `{}` -> `PluginsListResponse`. Re-reads every plugin
-  folder from disk and re-syncs skill symlinks.
-- **Notification:** `plugins.updated` carries the same payload as
-  `plugins.list`.
-- **Access:** `plugins.list` is readable by thread callers (`rpc-gate.ts`).
-  All mutating `plugins.*` methods are refused to thread callers (even on Full
-  access) so only the user in Settings > Plugins can add, trust or toggle
-  plugins. Read-only project coordinators never receive plugin MCP servers.
-
-Restricted schedule updates include an expected authority snapshot (revision,
-thread, runner, folder, effective mode and check). Scheduler compares it inside its
-serialized mutation slot and rejects a concurrent change without applying any part
-of the requested update.
-
-The same serialization protects restricted delete/run requests and binds the target
-thread's current authority. A draining runner advertises `scheduleMutationGuard: 1`
-in its owner hello before forwarding schedule mutations; older drains wait until
-their current turn finishes instead of forwarding an unbound permission decision. It
-advertises `creationGuard: 1` too, before forwarding `threads.create`,
-`schedules.create` (both with `creatorMode`) or a `drain.projects`
-`create`, `update`, `editNotes` or `appendNote` (with the brief's
-`ceiling`); an older drain is refused those, so a kept turn on it can't make a
-thread or schedule past a lowering, or change a brief with no ceiling.
+- `plugins.list` returns `{ enabled: true, plugins }` (`trustState`:
+  `"not-needed" | "untrusted" | "changed" | "trusted"`).
+- `plugins.add` validates v1.0.0 (`plugin.json`, `skills/`, `mcp.json`);
+  skills-only start enabled, MCP-declaring start disabled until trusted.
+- `plugins.trust` hashes `mcp.json` + referenced local files (SHA-256) and
+  enables unless `enable: false`; edits set `"changed"` and stop MCP injection.
+- `plugins.setEnabled` refuses invalid/untrusted/changed; `plugins.remove`
+  unlinks managed skill symlinks and drops from `agent-plugins.json`;
+  `plugins.reload` re-syncs disk. `plugins.updated` broadcasts `plugins.list`.
+- **Access:** `plugins.list` is readable by thread callers (`rpc-gate.ts`); all
+  mutating `plugins.*` refuse every thread caller (even `full`). Read-only
+  project coordinators never receive plugin MCP servers.

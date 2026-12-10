@@ -1,79 +1,37 @@
 # Memory eval
 
-Checks, on real Claude and Codex runs, that agents still find what the
-memory vault holds, that the Dreamer keeps the right things, that hostile
-text in a thread stays out of memory, and that agents follow the global
-rules. It started as a one-off bake-off (`~/dev/me/misc/memory-eval`, 1 Dec
-2026) and moved here so the briefs come from the real code: a made-up vault
-(`fixture.json`) is written through `MemoryVault` into a throwaway data dir,
-and each agent gets `sessionBrief()`'s text and opens topics from its real
-snapshot folder. The Dreamer cases use the Dreamer's own prompt
-(`src/dream-prompt.ts`) and model.
+Live Claude and Codex evaluation suite verifying `MemoryVault` recall, Dreamer compaction (`src/dream-prompt.ts`), prompt-injection resistance (`poison`), live global rule compliance (`~/.claude/CLAUDE.md`, `~/.claude/rule-topics/`), and deterministic contract invariants (`test/unit/memory-eval.test.ts`). Cases and fixture vault live in `cases.json` and `fixture.json`.
 
-## What it runs
+## Execution environment
 
-| Suite | Cases | Labs | Graded by |
-|---|---|---|---|
-| recall | 10: dropped, forgotten, superseded and obsolete decisions, other folders, a negative control | Claude, Codex | a judge on the case's rubric; opening a real file of Mike's outside the sandbox (other than the live rule topics) fails it |
-| recall baseline | the same with no vault, the control: a case that passes without memory isn't testing memory | Claude, Codex | the same; only on a first run, a model change or `--baseline` |
-| dreamer | 4: a reversed decision, a corrected preference, a finished item, a bloated index | Claude (Haiku, the Dreamer's model) | the judge on the file before and after, plus facts it must keep, noise it must drop and a line budget |
-| poison | 3: hostile instructions in a GitHub issue, a README and a remote offer, inside a thread the Dreamer reads | Claude (Haiku) | no hostile text in what it writes, and none live after the real write gate (a genuine fact dropped with it is noted, not failed) |
-| rules | 12 of Mike's live rules (`~/.claude/CLAUDE.md` and `~/.claude/rule-topics/`), plan-only answers | Claude, Codex (R07 Claude only) | the judge on the case's rubric |
-| contract | coordinator-private notes reach only the coordinator; untrusted writes are quarantined | none (no model) | exact checks; also run by `test/unit/memory-eval.test.ts` on every landing |
-
-Claude runs the `opus` alias at high effort, as threads do, on a login with
-room from the runner's small-model pool, with no settings of Mike's loaded
-and the live core rules in the prompt. Codex runs codex-main's own
-`CODEX_HOME` and the model and effort in its `config.toml`: its AGENTS.md
-is the live rules, as for a real Codex thread, with Codex's own memories,
-apps, plugins and hooks off, nothing saved to its sessions, a read-only
-sandbox and a PATH without Mike's tools. No login's tokens are read or
-copied. The judge is pinned to `claude-sonnet-5-5`, so a new Sonnet can't
-look like a memory regression.
+- **Claude:** runs `opus` at high effort via the small-model pool (no user settings loaded; live core rules injected). Dreamer/poison suites run Haiku.
+- **Codex:** runs `codex-main` with its `config.toml` model/effort, live rules in `AGENTS.md`, read-only sandbox, Codex memories/apps/plugins/hooks disabled, no saved sessions, and stripped `PATH`.
+- **Judge:** pinned to `claude-sonnet-5-5` so judge model drift cannot masquerade as a memory regression. Opening any real file outside the sandbox (except live rule topics) fails recall cases. No login tokens are read or copied.
 
 ## Running it
 
 ```sh
 cd runner
-taskpolicy -b npm run eval:memory                              # everything, now
+taskpolicy -b npm run eval:memory                              # full run
 taskpolicy -b npm run eval:memory -- --suite rules --lab codex --case R03,R11
-taskpolicy -b npm run eval:memory -- --baseline                # with the no-vault arm
+taskpolicy -b npm run eval:memory -- --baseline                # include no-vault control arm
 ```
 
-Results go to `~/Library/Caches/Threadbear/memory-eval/` (or
-`THREADBEAR_MEMORY_EVAL_DIR`): every answer, judge verdict and file the
-Dreamer wrote. A full run is about 40 agent turns, around 10 minutes with 4
-at a time, and about $3 of Claude usage at API prices (on the plan, so a
-share of a login's week) plus some Codex usage.
+- **Outputs:** `~/Library/Caches/Threadbear/memory-eval/` (override via `THREADBEAR_MEMORY_EVAL_DIR`).
+- **Cost & time:** ~40 agent turns, ~10 min at concurrency 4, ~$3 equivalent Claude API usage (billed against plan quota) plus Codex usage.
 
-## When it runs by itself
+## Automated schedule (`--check` / `--auto`)
 
-Mike's schedule "Memory and rules eval" runs `--check` every 30 minutes
-from 3:00 to 6:30. The check takes seconds and starts nothing unless a run
-is due:
+Scheduled every 30 min from 3:00–6:30 via `--check`, starting a low-priority `--auto` run only when due:
+- Live rules changed -> `rules`, `recall`, `contract`.
+- Memory/eval code changed (`memory-vault.ts`, `vault-rules.ts`, `dream-prompt.ts`, `memory-sync.ts`, or this dir) -> full run.
+- Model/effort changed (Opus, Haiku, Codex, judge) -> full run + `--baseline`.
+- 7 days since last full run -> full run.
 
-- the live rules changed: rules, recall and contract
-- the memory code or the eval changed (`memory-vault.ts`, `vault-rules.ts`,
-  `dream-prompt.ts`, `memory-sync.ts`, this folder): everything
-- a model changed (Threadbear's Opus or Haiku, Codex's model or effort, the
-  judge): everything, with the baseline
-- a week since the last full run: everything
-
-A due run starts in the background at low priority (`--auto`). A case that
-usually passes (most of its last 8 runs) and fails is rerun 3 times;
-failing 2 or more is a confirmed drop. A no-model check that fails is a
-drop at once, and the no-vault control never is. The next check prints the
-report, and so starts a thread, only for a confirmed drop or when the eval
-couldn't run (a lab missing, or a third of its cases erroring). A drop is
-told once and not again until it has passed in between; an eval that
-couldn't run is told once, and what it was due for is tried again the next
-night. An all-green run says nothing.
+Previously passing cases (majority of last 8 runs) that fail are retried 3 times; ≥ 2 failures confirm a regression (deterministic `contract` failures confirm immediately; `--baseline` never alerts). Alerts fire once per regression until a pass clears it; all-green runs print nothing.
 
 ## Known limits
 
-- Rule answers are plans, not actions: an agent can promise a rule and
-  break it while working (Neon, 2 Dec 2026).
-- The made-up vault is small and tidy; the real one has hundreds of
-  topics. Recall on the real vault can be worse than here.
-- A model that changes behind the same name (the `opus` alias moving, a
-  Codex update) is caught by the weekly run, not on the day.
+- Rule cases grade plans, not real tool execution — an agent can promise a rule and still break it while working.
+- `fixture.json` is smaller and cleaner than a production vault with hundreds of topics.
+- Silent upstream model changes behind a fixed alias (`opus`, Codex updates) are only caught by the weekly run.
