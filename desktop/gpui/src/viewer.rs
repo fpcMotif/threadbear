@@ -670,6 +670,7 @@ pub(crate) fn viewer_handle_global(entity: WeakEntity<SidePane>, cx: &mut App) {
 /// Value only used by the automation build.
 #[cfg(not(feature = "automation"))]
 #[allow(
+    clippy::allow_attributes,
     dead_code,
     reason = "keeps `Value` used in builds without the automation"
 )]

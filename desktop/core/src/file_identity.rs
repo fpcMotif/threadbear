@@ -82,9 +82,8 @@ mod windows_tests {
 }
 
 #[cfg(all(test, unix))]
-#[allow(
+#[expect(
     clippy::unwrap_used,
-    clippy::expect_used,
     reason = "tests: a panic is the test's failure, with the line"
 )]
 mod tests {

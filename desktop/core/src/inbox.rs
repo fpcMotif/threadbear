@@ -765,7 +765,6 @@ impl InboxOrder {
 /// copying 1,400 real-sized summaries took 17 ms each time (sidebar_cost.rs).
 #[derive(Clone)]
 pub struct Section<T = ThreadSummary> {
-    #[allow(dead_code, reason = "the tests find sections by it")]
     pub key: &'static str,
     pub title: &'static str,
     pub rows: Vec<T>,

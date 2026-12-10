@@ -255,3 +255,46 @@ test("a relative frame name isn't the runner's own, and the home folder comes ou
   assert.equal(own!.function, 'ok');
   if (import.meta.dirname.startsWith(home + path.sep)) assert.ok(String(own!.filename).startsWith('~' + path.sep));
 });
+
+const REPO = path.resolve(import.meta.dirname, '..', '..', '..');
+
+function walkFiles(dir: string, skipDirs = new Set(['node_modules', '_generated', '.git', 'dist', 'build'])): string[] {
+  if (!fs.existsSync(dir)) return [];
+  const out: string[] = [];
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (skipDirs.has(e.name)) continue;
+    const full = path.join(dir, e.name);
+    if (e.isDirectory()) out.push(...walkFiles(full, skipDirs));
+    else out.push(full);
+  }
+  return out;
+}
+
+test('convex/ and relay/ have zero @sentry imports or sentry.io DSNs', () => {
+  const hits: string[] = [];
+  for (const area of ['convex', 'relay']) {
+    for (const file of walkFiles(path.join(REPO, area))) {
+      if (!/\.(?:ts|tsx|js|mjs|cjs|json)$/.test(file)) continue;
+      const text = fs.readFileSync(file, 'utf8');
+      if (/@sentry\b/i.test(text) || /sentry\.io/i.test(text)) hits.push(path.relative(REPO, file));
+    }
+  }
+  assert.deepEqual(hits, [], 'convex/ and relay/ must never import Sentry or embed a Sentry DSN');
+});
+
+test('dev runners, debug apps and unit tests explicitly turn Sentry off', () => {
+  const devRunner = fs.readFileSync(path.join(REPO, 'runner/scripts/dev-runner.sh'), 'utf8');
+  assert.match(devRunner, /\bTHREADBEAR_SENTRY=off\b/, 'runner/scripts/dev-runner.sh must set THREADBEAR_SENTRY=off');
+  const devAppSh = fs.readFileSync(path.join(REPO, 'desktop/scripts/dev-app.sh'), 'utf8');
+  assert.match(devAppSh, /\bTHREADBEAR_SENTRY=off\b/, 'desktop/scripts/dev-app.sh must set THREADBEAR_SENTRY=off');
+  const devAppTs = fs.readFileSync(path.join(REPO, 'desktop/scripts/dev-app.ts'), 'utf8');
+  assert.match(devAppTs, /THREADBEAR_SENTRY:\s*'off'/, 'desktop/scripts/dev-app.ts must pass THREADBEAR_SENTRY: off to the spawned app');
+  const cleanEnv = fs.readFileSync(path.join(REPO, 'runner/test/helpers/clean-env.ts'), 'utf8');
+  assert.match(cleanEnv, /process\.env\.THREADBEAR_SENTRY\s*=\s*'off'/, 'runner/test/helpers/clean-env.ts must set THREADBEAR_SENTRY=off');
+});
+
+test('the GPUI app gates Sentry on !launch.scripted, report::wanted(, and THREADBEAR_SENTRY', () => {
+  const src = fs.readFileSync(path.join(REPO, 'desktop/gpui/src/crash_reporting.rs'), 'utf8');
+  assert.match(src, /!launch\.scripted\s*&&\s*report::wanted\(/, 'crash_reporting.rs must gate Sentry sending on !launch.scripted && report::wanted(');
+  assert.match(src, /std::env::var\("THREADBEAR_SENTRY"\)/, 'crash_reporting.rs must read THREADBEAR_SENTRY');
+});

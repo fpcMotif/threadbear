@@ -894,6 +894,7 @@ impl Session {
         let lang = std::env::var("LANG").ok();
         let launch = rules::launch(rules::Os::current(), shell.as_deref(), lang.as_deref());
         #[allow(
+            clippy::allow_attributes,
             clippy::needless_update,
             reason = "Windows' tty::Options has a field more than the others"
         )]

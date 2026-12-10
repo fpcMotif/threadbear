@@ -23,7 +23,7 @@
 #                 desktop/ changed, the public site's build (site/)
 #                 when it or the guide changed, and the GPUI specs'
 #                 pairing check (features/verify-pairing.mjs) when a
-#                 spec, its steps or docs/gpui-port/features.md changed,
+#                 spec, its steps or features/manifest.json changed,
 #                 and their steps' typecheck when features/ changed
 #   --runner      only the runner's typecheck and unit tests, nothing else
 #                 that --quick adds (Convex, web, mock runner, iPhone kit), on
@@ -880,14 +880,14 @@ if [ "$RUNNER_ONLY" = 0 ]; then
     skip "site build" "nothing the site reads changed"
   fi
   # The GPUI specs (features/) line up with their step files, and every
-  # scenario has a features.md id tag of its own: the Desktop workflow's
+  # scenario has a features/manifest.json id tag of its own: the Desktop workflow's
   # first step. On 13 Nov a spec tagged on its Feature line only passed
   # tb land, then failed that workflow on all three systems and held up
   # every desktop landing after it. Plain node, no packages, under a second.
-  if needed '^features/|^docs/gpui-port/features\.md$'; then
+  if needed '^features/'; then
     step "feature pairing" "$ROOT/features" node verify-pairing.mjs
   else
-    skip "feature pairing" "no spec, step file or features.md changed"
+    skip "feature pairing" "no spec, step file or features/manifest.json changed"
   fi
   # The specs' steps and tools are TypeScript Node runs as it is, so a type
   # error in one showed up only when the Desktop workflow ran that spec

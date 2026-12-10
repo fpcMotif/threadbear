@@ -260,7 +260,7 @@ jobs:
           }
           current_tag=$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha)
           [ "$current_tag" = "$EXPECTED_TAG_OID" ] || { echo "The release tag moved after verification." >&2; exit 1; }
-          notes="Prebuilt apps for this release. Before opening the Mac bundle, verify its publisher attestation: https://github.com/mikecann/threadbear/blob/main/docs/setup-and-updates.md#verify-a-downloaded-mac-app"
+          notes="Prebuilt apps for this release. Before opening the Mac bundle, verify its publisher attestation: https://github.com/mikecann/threadbear/blob/main/INSTALL.md#verify-a-downloaded-mac-app"
           newest="$(gh api "repos/$GH_REPO/git/matching-refs/tags/release/" --jq '.[].ref' | sed 's#refs/tags/##' | sort | tail -1)"
           latest=false; [ "$newest" = "$TAG" ] && latest=true
           if ! gh release view "$TAG" >/dev/null 2>&1; then

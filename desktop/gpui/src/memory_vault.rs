@@ -192,6 +192,7 @@ impl Threadbear {
                     } else {
                         "Update memory now"
                     })
+                    .tooltip("Distill recent threads into shared memory now")
                     .loading(dreaming)
                     .disabled(dreaming)
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
@@ -385,6 +386,7 @@ impl Threadbear {
                                 .small()
                                 .outline()
                                 .label("Dismiss")
+                                .tooltip("Discard this proposed rule change")
                                 .loading(dismissing)
                                 .disabled(busy)
                                 .on_click(cx.listener(
@@ -401,6 +403,7 @@ impl Threadbear {
                                 .primary()
                                 .small()
                                 .label("Approve rule")
+                                .tooltip("Save this standing rule change to memory")
                                 .loading(approving)
                                 .disabled(busy)
                                 .on_click(cx.listener(

@@ -118,7 +118,7 @@ const checks = fns.map((f) => {
   return `    let _ = [${path} as unsafe extern "C" fn(${holes})${f.ret ? ' -> _' : ''}, cef_dll_sys::${f.name}];`;
 });
 out.push(`/// Never called: it only has to compile (see the top of gen-loader.mjs).
-#[allow(dead_code, reason = "never called: it only has to compile")]
+#[allow(clippy::allow_attributes, dead_code, reason = "never called: it only has to compile")]
 fn signatures_match_the_bindings() {
 ${checks.join('\n')}
 }

@@ -605,3 +605,275 @@ fn provider_capabilities_follow_hello_and_fall_back_field_by_field() {
     assert!(!old.has_auto_mode("new") && !old.can_rewind("new"));
     assert!(old.effort_levels(None, &[], "new").is_empty());
 }
+
+fn collect_rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_rust_files(&path, out);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+fn strip_comments_and_strings(text: &str) -> String {
+    let text = text.replace("\r\n", "\n");
+    let b = text.as_bytes();
+    let mut out = vec![b' '; b.len()];
+    let mut i = 0;
+    while i < b.len() {
+        let c = b[i];
+        if c == b'\n' {
+            out[i] = b'\n';
+            i += 1;
+        } else if c == b'/' && b.get(i + 1) == Some(&b'/') {
+            while i < b.len() && b[i] != b'\n' {
+                i += 1;
+            }
+        } else if c == b'/' && b.get(i + 1) == Some(&b'*') {
+            i += 2;
+            let mut depth = 1u32;
+            while i < b.len() && depth > 0 {
+                if b[i] == b'/' && b.get(i + 1) == Some(&b'*') {
+                    depth += 1;
+                    i += 2;
+                } else if b[i] == b'*' && b.get(i + 1) == Some(&b'/') {
+                    depth -= 1;
+                    i += 2;
+                } else {
+                    if b[i] == b'\n' {
+                        out[i] = b'\n';
+                    }
+                    i += 1;
+                }
+            }
+        } else if c == b'"' {
+            i += 1;
+            while i < b.len() && b[i] != b'"' {
+                if b[i] == b'\\' {
+                    i += 1;
+                }
+                if i < b.len() && b[i] == b'\n' {
+                    out[i] = b'\n';
+                }
+                i += 1;
+            }
+            i += 1;
+        } else {
+            out[i] = c;
+            i += 1;
+        }
+    }
+    let code = String::from_utf8(out).unwrap_or_default();
+    match code
+        .find("#[cfg(test)]\nmod ")
+        .or_else(|| code.find("#[cfg(all(test"))
+    {
+        Some(at) => code[..at].to_owned(),
+        None => code,
+    }
+}
+
+#[test]
+fn no_deny_unknown_fields_in_core_src() {
+    let core_src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    collect_rust_files(&core_src, &mut files);
+    files.sort();
+    assert!(
+        files.len() > 80,
+        "only {} Rust files found in desktop/core/src",
+        files.len()
+    );
+    let mut found = Vec::new();
+    for file in files.iter().filter(|f| {
+        f.file_name()
+            .and_then(|n| n.to_str())
+            .is_none_or(|n| n != "tests.rs" && !n.ends_with("_tests.rs"))
+    }) {
+        let rel = file
+            .strip_prefix(&core_src)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        let code = strip_comments_and_strings(&std::fs::read_to_string(file).unwrap());
+        for (n, line) in code.lines().enumerate() {
+            if line.contains("deny_unknown_fields") {
+                found.push(format!("core/src/{rel}:{}: {}", n + 1, line.trim()));
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "protocol structs must stay tolerant of unknown fields added by newer runners (never use `#[serde(deny_unknown_fields)]`):\n{}",
+        found.join("\n")
+    );
+}
+
+#[test]
+fn wire_decoders_tolerate_unknown_fields_and_future_event_types() {
+    use threadbear_core::{
+        highlights::{Panel, ProjectInfo, Schedule},
+        inbox::ThreadList,
+        reducer::{Event, EventPayload, EventsPage, TranscriptModel},
+        reply_buttons::ReplyButton,
+        slash::decode_commands,
+    };
+
+    // Known event with extra unknown fields decodes cleanly.
+    let known_event = Event::decode(&json!({
+        "seq": 1,
+        "ts": "2026-12-10T00:00:00Z",
+        "threadId": "t1",
+        "type": "user.message",
+        "text": "Hello from the future",
+        "futureScalar": 42,
+        "futureNested": { "deep": [true, "x"] }
+    }))
+    .expect("known event with unknown keys must still decode");
+    assert_eq!(known_event.seq, 1);
+    assert_eq!(known_event.type_, "user.message");
+    assert!(matches!(
+        known_event.payload,
+        EventPayload::UserMessage { ref text, .. } if text == "Hello from the future"
+    ));
+
+    // Unknown event type preserves its seq as EventPayload::Unknown so the
+    // feed never stalls asking for a missing seq.
+    let future_event = Event::decode(&json!({
+        "seq": 2,
+        "ts": "2026-12-10T00:00:01Z",
+        "threadId": "t1",
+        "type": "future.synthetic.event",
+        "futurePayload": { "version": 99, "items": ["a", "b"] }
+    }))
+    .expect("unknown event type must decode as EventPayload::Unknown");
+    assert_eq!(future_event.seq, 2);
+    assert_eq!(future_event.type_, "future.synthetic.event");
+    assert_eq!(future_event.payload, EventPayload::Unknown);
+
+    // EventsPage + TranscriptModel absorb both extra keys and future events.
+    let page = EventsPage::decode(&json!({
+        "events": [
+            {
+                "seq": 1,
+                "ts": "2026-12-10T00:00:00Z",
+                "threadId": "t1",
+                "type": "user.message",
+                "text": "Keep me",
+                "futureKey": true
+            },
+            {
+                "seq": 2,
+                "ts": "2026-12-10T00:00:01Z",
+                "threadId": "t1",
+                "type": "future.synthetic.event",
+                "unknownBlob": [1, 2, 3]
+            },
+            {
+                "seq": 3,
+                "ts": "2026-12-10T00:00:02Z",
+                "threadId": "t1",
+                "type": "assistant.text",
+                "itemId": "i1",
+                "text": "Still shown",
+                "futureKey": "ignored"
+            }
+        ],
+        "hasMore": false,
+        "futurePageField": { "cursor": "next" }
+    }))
+    .expect("EventsPage with unknown fields and event types must decode");
+    assert_eq!(page.events.len(), 3);
+    assert_eq!(page.events[1].payload, EventPayload::Unknown);
+    let mut model = TranscriptModel::new(None);
+    model.load(page.events, &[]);
+    assert!(
+        model.rows().len() >= 2,
+        "known events before and after a future event must still render"
+    );
+
+    // Core list, hello, remote, project, schedule, panel, button and slash
+    // decoders all ignore unknown keys.
+    let list = ThreadList::decode(&json!({
+        "threads": [{ "id": "t1", "title": "Future thread", "futureCol": [1, 2] }],
+        "futureMeta": { "ok": true }
+    }))
+    .expect("ThreadList must tolerate unknown fields");
+    assert_eq!(list.rows.len(), 1);
+    assert_eq!(list.rows[0].title, "Future thread");
+
+    let logins = RunnerLogins::from_hello(&json!({
+        "providers": [{ "id": "claude", "name": "Claude", "futureCap": true }],
+        "accounts": [{
+            "id": "claude-main",
+            "provider": "claude",
+            "models": [{ "id": "m1", "title": "Model 1", "futurePricing": 9 }],
+            "futureAccountFlag": "x"
+        }],
+        "pools": [{ "id": "p1", "accountIds": ["claude-main"], "futureWeight": 1 }],
+        "defaults": { "cwd": "/work", "futureDefault": true },
+        "futureHelloKey": 123
+    }));
+    assert_eq!(logins.accounts.len(), 1);
+    assert_eq!(logins.accounts[0].models.len(), 1);
+    assert_eq!(logins.pools.len(), 1);
+
+    let remote = decode_remote_threads(&json!({
+        "threads": [{
+            "runnerId": "cloud",
+            "threadId": "12345678-1234-1234-1234-123456789abc",
+            "title": "Remote future",
+            "futureRemoteField": { "x": 1 }
+        }],
+        "ready": true,
+        "futureIndexField": "ignored"
+    }));
+    assert_eq!(remote.threads.len(), 1);
+    assert!(remote.can_remove_missing());
+
+    let projects = ProjectInfo::list(&json!([{
+        "id": "p1",
+        "title": "Proj",
+        "links": [{ "title": "Site", "url": "https://example.com", "futureLink": 1 }],
+        "futureProject": true
+    }]));
+    assert_eq!(projects.len(), 1);
+
+    let schedules = Schedule::list(&json!([{
+        "id": "s1",
+        "title": "Daily",
+        "runs": [],
+        "lastRun": { "at": "2026-12-10T00:00:00Z", "outcome": "sent", "futureRunField": 1 },
+        "futureSchedule": "x"
+    }]));
+    assert_eq!(schedules.len(), 1);
+
+    let panel = Panel::from_value(&json!({
+        "id": "panel1",
+        "title": "Panel",
+        "futurePanel": { "nested": true }
+    }))
+    .expect("Panel must tolerate unknown fields");
+    assert_eq!(panel.title, "Panel");
+
+    let button = ReplyButton::decode(&json!({
+        "id": "btn1",
+        "title": "Go",
+        "start": { "text": "Do it", "cwd": "/work", "futureStart": 1 },
+        "futureButton": "ok"
+    }))
+    .expect("ReplyButton must tolerate unknown scalar fields");
+    assert_eq!(button.title, "Go");
+
+    let commands = decode_commands(&json!({
+        "commands": [{ "name": "help", "description": "Help", "futureCmd": true }],
+        "futureList": 1
+    }));
+    assert_eq!(commands.len(), 1);
+    assert_eq!(commands[0].name, "help");
+}

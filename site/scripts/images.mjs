@@ -55,11 +55,11 @@ for (const [name, [file, width, crop]] of Object.entries(MAC)) webp(join(mac, fi
 // The iPhone app on the FakeBackend's sample threads.
 for (const name of ["inbox", "approval", "question"]) webp(join(phone, `${name}.png`), join(screens, `phone-${name}.webp`), 600);
 
-// The mascot: the workbench picture (docs/threadbear-design/mascot-c.png, the README hero) and
+// The mascot: the workbench picture (shared/art/mascot-c.png, the README hero) and
 // three of the full body sprites, each used once.
-const design = join(repo, "docs/threadbear-design");
-webp(join(design, "mascot-c.png"), join(img, "workbench.webp"), 1200, 80);
-for (const pose of ["wave", "sleep", "dizzy"]) webp(join(design, "sprites-full", `${pose}.png`), join(img, `bear-${pose}.webp`), 280, 85);
+const art = join(repo, "shared/art");
+webp(join(art, "mascot-c.png"), join(img, "workbench.webp"), 1200, 80);
+for (const pose of ["wave", "sleep", "dizzy"]) webp(join(art, `${pose}.png`), join(img, `bear-${pose}.webp`), 280, 85);
 
 // Icons from the app icon (shared/icons/threadbear.png, 1024 px).
 const icon = join(repo, "shared/icons/threadbear.png");

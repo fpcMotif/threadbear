@@ -46,7 +46,7 @@ const log = (o) => fs.appendFileSync(logFile, JSON.stringify({ t: new Date().toI
 const ALLOWED = new Set(['click', 'click-at', 'label-point', 'open', 'select', 'type', 'send', 'return', 'escape', 'arrow', 'tab',
   'menu-key', 'scroll', 'bottom', 'search', 'archive', 'undo-archive', 'snooze', 'menu', 'expand', 'collapse', 'settings',
   'panel', 'mode', 'zoom', 'appearance', 'resize', 'size', 'hover', 'new', 'focus', 'waitFor', 'link', 'press-button',
-  'decide', 'rename', 'context-menus', 'open-archived', 'menus', 'menu-item', 'app-menu', 'peek', 'chip', 'composer-menu', 'tab']);
+  'decide', 'rename', 'context-menus', 'open-archived', 'menus', 'menu-item', 'app-menu', 'peek', 'chip', 'composer-menu']);
 
 // ---- the app ----------------------------------------------------------------
 function app(...cmdArgs) {
@@ -158,16 +158,10 @@ function opencodeBackend(name, system) {
 }
 
 // ---- the brief --------------------------------------------------------------
-const features = fs.readFileSync(path.join(root, 'docs/gpui-port/features.md'), 'utf8');
+const manifest = JSON.parse(fs.readFileSync(path.join(root, 'features/manifest.json'), 'utf8'));
 function areaBrief(area) {
-  const sections = features.split(/^## /m).slice(1);
-  const pick = sections.find((s) => s.toLowerCase().includes(area.toLowerCase())) ?? sections[3];
-  const title = pick.split('\n')[0];
-  const rows = pick.split('\n').filter((l) => l.startsWith('| `')).map((l) => {
-    const c = l.split('|').map((x) => x.trim());
-    return `- ${c[2]}: ${c[3]}`;
-  });
-  return `${title}\n${rows.join('\n')}`;
+  const pick = manifest.areas.find((a) => a.area.toLowerCase().includes(area.toLowerCase())) ?? manifest.areas[3];
+  return `${pick.area}\n${pick.features.map((f) => `- ${f.name}: ${f.summary}`).join('\n')}`;
 }
 const area = args.area ?? 'Sidebar and inbox';
 const system = fs.readFileSync(path.join(here, 'fuzz-agent-prompt.md'), 'utf8');

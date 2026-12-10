@@ -175,6 +175,27 @@ that the runner and app update themselves when their `main` changes. Also say,
 in a line, that full sync is off: it would let their phone, the website and other
 machines show tool output and diffs too, and `tb settings full on` turns it on.
 
+### Verify a downloaded Mac app
+
+Before opening a downloaded Mac bundle, install [GitHub CLI](https://cli.github.com/)
+and download the ZIP together with `threadbear-mac-arm64.provenance.json` and
+`threadbear-mac-arm64.sigstore.jsonl` from the same release. From a trusted Threadbear
+source checkout, run:
+
+```sh
+scripts/verify-mac-archive.sh ~/Downloads/threadbear-mac-arm64.zip <verified-release-commit>
+```
+
+Use the commit your runner verified for that signed release. The script checks both
+the archive and its source manifest against GitHub's Sigstore trust root, requiring
+`mikecann/threadbear/.github/workflows/mac-release.yml` on `refs/heads/main` and a
+GitHub-hosted runner. It then checks the exact archive digest and source commit. A
+replaced ZIP and checksum, a signature from a tag or fork, or a replay of another
+release fails. Stop if verification fails or the release has no attestation; build
+from the verified source instead. The bundle is ad-hoc signed, so macOS may still ask
+you to confirm opening it after this independent publisher check. Developer ID and
+notarization require a separate Apple signing setup.
+
 ## Another Mac (optional)
 
 Running Threadbear on several machines is supported, for example a laptop and a

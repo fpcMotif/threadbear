@@ -180,6 +180,7 @@ mod mac {
         if activate {
             if let Some(mtm) = MainThreadMarker::new() {
                 #[allow(
+                    clippy::allow_attributes,
                     deprecated,
                     reason = "activateIgnoringOtherApps still brings the app forward; activate() only asks to"
                 )]

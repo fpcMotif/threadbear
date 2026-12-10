@@ -20,6 +20,7 @@ await_holding_lock = "deny" # A std lock held across an .await can stall the run
 await_holding_refcell_ref = "deny" # A RefCell borrow held across an .await panics when another task borrows it.
 rc_mutex = "deny" # Rc<Mutex<_>> pays for a lock that no other thread can reach; RefCell does it.
 redundant_clone = "deny" # A clone of something never used again.
+allow_attributes = "deny" # Prefer #[expect(..., reason = "...")] so stale exceptions fail; genuinely conditional allows exempt clippy::allow_attributes with a reason.
 allow_attributes_without_reason = "deny" # Every exception to a lint says why, in its reason.
 undocumented_unsafe_blocks = "deny" # Every unsafe block says why it's sound, in a // SAFETY: comment.
 # Warned, with the sites there were marked #[expect(..., reason = "...")], so

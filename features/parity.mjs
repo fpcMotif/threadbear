@@ -1,16 +1,30 @@
 // Works out the parity table from what actually passed.
 //
-//   node parity.mjs [reports folder]
+//   node parity.mjs [reports folder] [--out <path>]
 //
 // Each machine's run leaves reports/gpui-<os>.json. This reads those, the tags
-// in the .feature files and the rows of docs/gpui-port/features.md, and rewrites
-// the table between the markers in docs/gpui-port/PARITY.md.
+// in the .feature files and features/manifest.json, and writes the Markdown
+// table to stdout (or --out <path>, updating between <!-- parity:start/end -->
+// markers if the target file already has them).
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const reports = path.resolve(process.argv[2] ?? path.join(here, 'reports'));
+let reportsArg;
+let outArg;
+const argv = process.argv.slice(2);
+for (let i = 0; i < argv.length; i++) {
+  if (argv[i] === '--out') {
+    outArg = argv[++i];
+    if (!outArg) throw new Error('--out requires a path');
+  } else if (argv[i].startsWith('--out=')) {
+    outArg = argv[i].slice('--out='.length);
+  } else if (!reportsArg) {
+    reportsArg = argv[i];
+  }
+}
+const reports = path.resolve(reportsArg ?? path.join(here, 'reports'));
 // The GPUI app on each system (the Swift app's column went with it, 2 Dec 2026).
 const columns = [
   { key: 'gpui-mac', title: 'Mac', os: 'mac' },
@@ -18,14 +32,13 @@ const columns = [
   { key: 'gpui-linux', title: 'Linux', os: 'linux' },
 ];
 
-// The rows, in features.md's order, under their headings.
+// The rows, in manifest.json's order, under their area headings.
+const manifest = JSON.parse(fs.readFileSync(path.join(here, 'manifest.json'), 'utf8'));
 const rows = [];
-let heading = '';
-for (const line of fs.readFileSync(path.join(here, '../docs/gpui-port/features.md'), 'utf8').split('\n')) {
-  const h = /^## (.+)/.exec(line);
-  if (h) heading = h[1];
-  const r = /^\| `([a-z0-9.\-_]+)` \| ([^|]+) \|/.exec(line);
-  if (r) rows.push({ id: r[1], name: r[2].trim(), heading });
+for (const area of manifest.areas ?? []) {
+  for (const feature of area.features ?? []) {
+    rows.push({ id: feature.id, name: feature.name, heading: area.area });
+  }
 }
 
 // Every scenario and its tags, from the files rather than a run, so one that
@@ -103,12 +116,24 @@ for (const row of specced) {
   lines.push(`| \`${row.id}\` ${row.name} | ${columns.map((c) => cell(c, row)).join(' | ')} |`);
 }
 
-const out = path.join(here, '../docs/gpui-port/PARITY.md');
-const text = fs.readFileSync(out, 'utf8');
-const start = '<!-- parity:start -->';
-const end = '<!-- parity:end -->';
-const a = text.indexOf(start);
-const b = text.indexOf(end);
-if (a < 0 || b < 0) throw new Error('PARITY.md has lost its markers');
-fs.writeFileSync(out, `${text.slice(0, a + start.length)}\n\n${lines.join('\n')}\n\n${text.slice(b)}`);
-console.log(`PARITY.md: ${specced.length} features, ${counts.join(', ')}`);
+const body = lines.join('\n');
+if (outArg && outArg !== '-') {
+  const out = path.resolve(outArg);
+  const start = '<!-- parity:start -->';
+  const end = '<!-- parity:end -->';
+  if (fs.existsSync(out)) {
+    const text = fs.readFileSync(out, 'utf8');
+    const a = text.indexOf(start);
+    const b = text.indexOf(end);
+    if (a >= 0 && b >= 0) {
+      fs.writeFileSync(out, `${text.slice(0, a + start.length)}\n\n${body}\n\n${text.slice(b)}`);
+    } else {
+      fs.writeFileSync(out, `${body}\n`);
+    }
+  } else {
+    fs.writeFileSync(out, `${body}\n`);
+  }
+  console.log(`${path.basename(out)}: ${specced.length} features, ${counts.join(', ')}`);
+} else {
+  process.stdout.write(`${body}\n`);
+}

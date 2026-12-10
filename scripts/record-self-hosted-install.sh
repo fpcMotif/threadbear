@@ -16,7 +16,7 @@ set -u
 OUT=${1:-$HOME/threadbear-install-video}
 mkdir -p "$OUT"
 # Only on a clean Mac, or the video shows an install that isn't one.
-for f in "$HOME/threadbear" "$HOME/Applications/Threadbear.app" "$HOME/Library/Application Support/Threadbear"; do
+for f in "$HOME/threadbear" "$HOME/Applications/Threadbear GPUI.app" "$HOME/Library/Application Support/Threadbear"; do
   [[ -e "$f" ]] && { echo "$f is here, so this Mac isn't clean: scripts/remove-self-hosted-install.sh --yes takes it out." >&2; exit 1; }
 done
 LIMIT_MIN=${LIMIT_MIN:-75}
@@ -132,7 +132,7 @@ while :; do
   sleep 15
   NOW=$(date +%s)
   (( NOW - START > LIMIT_MIN * 60 )) && { echo "Stopped at the ${LIMIT_MIN} minute limit."; break; }
-  [[ -d "$HOME/Applications/Threadbear.app" ]] || continue
+  [[ -d "$HOME/Applications/Threadbear GPUI.app" ]] || continue
   T=$(ls -t "$PROJECT_DIR"/*.jsonl 2>/dev/null | head -1)
   [[ -n "$T" ]] || continue
   AGE=$(( NOW - $(stat -f %m "$T") ))

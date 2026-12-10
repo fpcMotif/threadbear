@@ -104,8 +104,41 @@ test('protocol check: Codex summaries and events', () => {
     lastActivityAt: ts, preview: '', lastSeq: 3, lastSeenSeq: 3, contextTokens: 1200, contextWindow: 258_400,
   };
   assert.deepEqual(checkSummary(summary), []);
-  assert.deepEqual(checkSummary({ ...summary, provider: 'grok' }), ['provider']);
+  assert.deepEqual(checkSummary({ ...summary, provider: 'grok' }), []);
+  assert.deepEqual(checkSummary({ ...summary, provider: 'cursor' }), []);
+  assert.deepEqual(checkSummary({ ...summary, provider: 'opencode' }), []);
+  assert.deepEqual(checkSummary({ ...summary, provider: 'antigravity' }), []);
+  assert.deepEqual(checkSummary({ ...summary, provider: 'gemini' }), ['provider']);
   assert.deepEqual(checkSummary({ ...summary, contextWindow: '258k' }), ['contextWindow']);
+  assert.deepEqual(
+    checkSummary({
+      ...summary,
+      asksAfterJobs: true,
+      awaitingApp: { commit: 'abc1234', short: 'abc1234' },
+      coordinatorProjectId: 'proj_1',
+      detached: true,
+      moving: { moveId: 'mv_1', to: 'r2', toName: 'Other Mac', state: 'sending' },
+      onOldRunner: false,
+      outside: { source: 'email', since: ts, savedMode: 'full' },
+      outsideAt: ts,
+      pendingReviews: 1,
+      sample: true,
+      schedule: { id: 'sc_1', title: 'Daily' },
+      snoozedUntil: ts,
+      wakeOnEmptyInbox: true,
+      waitingOn: [{ threadId: 'th_2', title: 'Other', until: 'done' }],
+      woke: { at: ts, since: ts },
+      asks: [{ action: 'Pick one', taskId: 't1', where: 'here', reply: 'ok', why: 'reason', options: ['A'], optionNotes: ['note'], suggested: 0, links: [{ title: 'Doc', url: 'https://example.com' }] }],
+      asksSeq: 2,
+      panelRequest: { id: 'pr_1', panel: 'convex', title: 'Convex', reload: true, at: ts },
+      panels: [{ id: 'convex', title: 'Convex', kind: 'url', url: 'https://dashboard.convex.dev', patch: 'convex', convex: { deployment: 'dev:x', deploymentUrl: 'https://x.convex.cloud', team: 't', project: 'p' } }],
+      hooks: [{ id: 'h1', title: 'Lint', on: 'turn.end', command: 'npm run lint', exec: '/usr/bin/env npm run lint', tell: 'failures', patch: 'lint' }],
+      patches: [{ id: 'p1', source: 'project', file: '/tmp/p.ts', editsAsk: 'edits', changes: { since: ts, note: 'changed', files: [{ path: 'p.ts', was: 'changed', uncommitted: true }] } }],
+      subagents: [{ id: 'sa_1', description: 'Check', model: 'claude-haiku-5-5', effort: 'low', status: 'running', background: true, startedAt: ts }],
+      projects: [{ id: 'proj_1', title: 'Proj', by: 'agent', at: ts, why: 'same repo' }],
+    }),
+    [],
+  );
 
   const env = { seq: 1, ts, threadId: 'th_1', turnId: 't1' };
   assert.deepEqual(checkEvent({ ...env, type: 'tool.call', itemId: 'ig_1', name: 'imageGeneration', kind: 'image', title: 'A cat', input: {} }), []);
@@ -114,8 +147,57 @@ test('protocol check: Codex summaries and events', () => {
     usage: { inputTokens: 10, cachedInputTokens: 4, outputTokens: 2, reasoningTokens: 1 },
   };
   assert.deepEqual(checkEvent(codexDone), []);
+  assert.deepEqual(checkEvent({ ...codexDone, errorKind: 'network' }), []);
   assert.equal(checkEvent({ ...codexDone, errorKind: 'tooBig' }).length, 1);
   assert.equal(checkEvent({ ...codexDone, usage: { inputTokens: 'ten' } }).length, 1);
+
+  assert.deepEqual(
+    checkEvent({
+      ...env,
+      type: 'review.updated',
+      review: {
+        id: 'rev_1',
+        title: 'Pick a layout',
+        options: [{ id: 'a', title: 'A', image: { path: '/tmp/a.png', mediaType: 'image/png' } }],
+        status: 'pending',
+        revision: 1,
+        createdAt: ts,
+        updatedAt: ts,
+        draft: { notes: {} },
+      },
+    }),
+    [],
+  );
+  assert.deepEqual(
+    checkEvent({
+      ...env,
+      type: 'button.updated',
+      button: { id: 'btn_1', title: 'Go', createdAt: ts, send: { threadId: 'th_2', threadTitle: 'T2', text: 'hi' } },
+    }),
+    [],
+  );
+  assert.deepEqual(
+    checkEvent({
+      ...env,
+      type: 'approval.queued',
+      approvalId: 'ap_1',
+      calls: [{ itemId: 'i_1', name: 'Bash', title: 'Run tests', input: { command: 'npm test' } }],
+    }),
+    [],
+  );
+  assert.deepEqual(
+    checkEvent({
+      ...env,
+      type: 'secret.requested',
+      approvalId: 'sec_1',
+      label: 'API key',
+      reason: 'To deploy',
+      placeholder: 'sk-...',
+    }),
+    [],
+  );
+  assert.deepEqual(checkEvent({ ...env, type: 'plan.proposed', itemId: 'pl_1', text: 'Step 1' }), []);
+  assert.deepEqual(checkEvent({ ...env, type: 'plan.resolved', itemId: 'pl_1', decision: 'go' }), []);
 });
 
 test('protocol check: accounts with usage, notes and Codex models', () => {
@@ -129,9 +211,16 @@ test('protocol check: accounts with usage, notes and Codex models', () => {
         { kind: 'allowance', title: '$250 allowance', remainingPercent: 53.11612, detail: '$132.79 left' },
       ],
       readAt: ts, source: 'live', blocked: false,
+      resets: { available: 1, nextExpiresAt: ts, readAt: ts },
     },
+    signedOut: false,
+    loginEndsAt: ts,
+    planEnded: false,
+    yearToken: { madeAt: ts },
+    resetHint: { why: 'out', available: 1, nextExpiresAt: ts },
   };
   assert.deepEqual(checkAccount(account), []);
+  assert.deepEqual(checkAccount({ ...account, usage: { ...account.usage, source: 'shared' } }), []);
   assert.deepEqual(checkAccount({ id: 'claude-2', provider: 'claude', title: 'x', configDir: '/x', note: 'Work only' }), []);
   assert.deepEqual(checkAccount({ ...account, defaultEffort: 'extreme' }), ['defaultEffort']);
   assert.deepEqual(checkAccount({ ...account, usage: { ...account.usage, source: 'guess' } }), ['usage.source']);
