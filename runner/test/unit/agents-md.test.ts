@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const FILE = path.join(import.meta.dirname, '..', '..', '..', 'AGENTS.md');
-const MAX_LINES = 65;
+const MAX_LINES = 25;
 
 test(`AGENTS.md stays under ${MAX_LINES} lines`, () => {
   const lines = fs.readFileSync(FILE, 'utf8').replace(/\n$/, '').split('\n').length;

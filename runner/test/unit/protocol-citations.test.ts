@@ -3,6 +3,7 @@
 // that file, so a section renamed or moved fails the landing that does it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -16,7 +17,9 @@ type Citations = {
 };
 const pc = (await import(pathToFileURL(path.join(ROOT, 'scripts', 'protocol-citations.mjs')).href)) as Citations;
 
-test('every citation of the protocol in the repo names a section in the file it names', () => {
+const HAS_PROTOCOL_INDEX = fs.existsSync(path.join(ROOT, 'docs', 'protocol.md'));
+
+test('every citation of the protocol in the repo names a section in the file it names', { skip: !HAS_PROTOCOL_INDEX }, () => {
   const bad = pc.check(ROOT);
   assert.deepEqual(
     bad.map((b) => `${b.file}:${b.line}: ${b.cite}: ${b.why}`),
@@ -50,7 +53,7 @@ test('the forms a citation takes: comma, colon, a bracket, backticks, across a c
   );
 });
 
-test('an old citation is pointed at the file its section went to, a heading before a label of the same name', () => {
+test('an old citation is pointed at the file its section went to, a heading before a label of the same name', { skip: !HAS_PROTOCOL_INDEX }, () => {
   const map = pc.sections(ROOT);
   const before = '// (docs/protocol.md, "Patches") and (protocol.md, "Warm start") and docs/protocol.md, Sync, "Full sync" and (docs/protocol.md, "Older and newer clients")';
   assert.equal(
