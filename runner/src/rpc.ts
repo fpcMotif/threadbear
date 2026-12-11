@@ -804,19 +804,23 @@ export class RpcServer {
   // its live stream happen in the same tick and nothing can slip between.
   private dispatch(conn: Conn, method: string, p: Record<string, unknown>): unknown {
     const r = this.opts.runner;
+    let tid: string | undefined;
+    if (THREAD_METHODS.has(method)) {
+      if (typeof p.threadId !== 'string' || !p.threadId.trim()) throw bad('threadId must be a non-empty string');
+      tid = p.threadId;
+    }
     // A local tool needs to know whether its handoff can reach the Mac app.
     // Check on the primary, before forwarding to the runner owning the thread.
     if (method === 'threads.showPanel' && !this.opts.onlyOwn) {
       const browser = ['browser', 'threadbear.browser'].includes(String(p.panel).trim().toLowerCase());
       if (!this.appConnected(browser)) return { available: false };
     }
-    const tid = typeof p.threadId === 'string' ? p.threadId : undefined;
     // The app says which runner it shows the thread on; a message or an
     // edit that would reach another is refused rather than passed on
     // (Daybreak 113). Only here on the primary: a draining runner answers
     // -32030 for one it let go, which the primary acts on.
     if (tid !== undefined && SHOWN_ON_METHODS.has(method) && !this.opts.onlyOwn) this.mustReachShown(tid, p.runnerId);
-    if (tid !== undefined && THREAD_METHODS.has(method) && !r.has(tid)) {
+    if (tid !== undefined && !r.has(tid)) {
       // A send passed on from here (to a draining runner or another Mac) is
       // checked against its sender first: neither of those knows this
       // runner's threads or its draining peers' (finding 226).

@@ -1,6 +1,6 @@
 # Runner protocol: Patches
 
-Part of the runner protocol. [docs/protocol.md](../protocol.md) has the rules for all of it and which file each section is in.
+Part of the runner protocol. [runner/src/protocol.ts](../../runner/src/protocol.ts) defines the shared wire types and limits.
 
 ## Patches
 

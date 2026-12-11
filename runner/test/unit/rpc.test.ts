@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeHarness, tick } from '../helpers/fakes.ts';
-import { RpcServer } from '../../src/rpc.ts';
+import { RpcServer, THREAD_METHODS } from '../../src/rpc.ts';
 import { RunnerClient } from '../../src/client.ts';
 import { RpcError } from '../../src/protocol.ts';
 import { nullLogger } from '../../src/log.ts';
@@ -1056,4 +1056,60 @@ test('threads.send passed on to another Mac is refused here when its sender was 
     await assert.rejects(c.call('threads.send', { threadId: 'far-thread', text: 'lowered', sender: { threadId: sender.id, mode: 'auto' } }), /less access now/);
     assert.deepEqual(relayed, ['threads.send'], 'not passed on');
   } finally { c.close(); await server.close(); }
+});
+
+test('THREAD_METHODS reject missing, non-string, empty, or whitespace threadId with -32602 before remote, relay, or onlyOwn', async () => {
+  const remoteHits: string[] = [];
+  const relayHits: string[] = [];
+  const remote = {
+    owns: (id: string) => { remoteHits.push(`owns:${id}`); return true; },
+    call: async (id: string, method: string) => { remoteHits.push(`call:${method}:${id}`); return {}; },
+    summaries: () => [],
+    search: async () => [],
+  };
+  const relay = {
+    owns: (id: string) => { relayHits.push(`owns:${id}`); return true; },
+    ownerOf: () => 'runner_secondary',
+    call: async (id: string, method: string) => { relayHits.push(`call:${method}:${id}`); return {}; },
+    create: async () => ({}),
+    listFolder: async () => ({}),
+    logins: async () => ({}),
+  };
+  const primary = await serve({ remote, relay });
+  const drain = await serve({ onlyOwn: true });
+  const c = await RunnerClient.connect(primary.url, TOKEN);
+  const d = await RunnerClient.connect(drain.url, TOKEN, { server: 'drain' });
+  try {
+    const badInputs: Record<string, unknown>[] = [
+      {},
+      { threadId: null },
+      { threadId: 42 },
+      { threadId: '' },
+      { threadId: '   ' },
+    ];
+    const isBadThreadId = (e: { code?: number; message?: string }) => e.code === -32602 && /threadId must be a non-empty string/.test(e.message ?? '');
+
+    for (const method of THREAD_METHODS) {
+      for (const params of badInputs) {
+        await assert.rejects(c.call(method, params), isBadThreadId, `primary ${method} ${JSON.stringify(params)}`);
+      }
+    }
+    assert.deepEqual(remoteHits, [], 'invalid threadId must never reach remote.owns or remote.call');
+    assert.deepEqual(relayHits, [], 'invalid threadId must never reach relay.owns or relay.call');
+
+    for (const method of ['threads.send', 'threads.events', 'threads.update', 'threads.interrupt', 'threads.showPanel', 'threads.land', 'threads.heldBody']) {
+      for (const params of badInputs) {
+        await assert.rejects(d.call(method, params), isBadThreadId, `onlyOwn ${method} ${JSON.stringify(params)}`);
+      }
+    }
+    // Control: a valid non-empty unknown threadId still hits onlyOwn (-32030) and remote forwarding.
+    await assert.rejects(d.call('threads.interrupt', { threadId: 'moved-thread' }), (e: { code?: number }) => e.code === -32030);
+    await c.call('threads.interrupt', { threadId: 'away-thread' });
+    assert.deepEqual(remoteHits, ['owns:away-thread', 'call:threads.interrupt:away-thread']);
+  } finally {
+    c.close();
+    d.close();
+    await primary.server.close();
+    await drain.server.close();
+  }
 });

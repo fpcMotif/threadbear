@@ -16,6 +16,7 @@
 #   Android and Web
 # - sentry.test.ts: Sentry opt-out and scrubbing across runner, convex,
 #   relay, desktop and dev/test entry points
+# - docs-links.test.ts: relative markdown links across all tracked docs
 #
 # Adding those paths to runner.yml instead would run its six jobs (an hour
 # on Windows) for nearly every change.
@@ -83,3 +84,4 @@ jobs:
           test/unit/script-hygiene.test.ts
           test/unit/ui-copy.test.ts
           test/unit/sentry.test.ts
+          test/unit/docs-links.test.ts
