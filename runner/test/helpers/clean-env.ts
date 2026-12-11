@@ -37,3 +37,6 @@ process.env.THREADBEAR_CLICKS_ONLY = '0';
 // that started the tests named, nor runs fresh because that run did.
 delete process.env.THREADBEAR_CHECK_PASSES;
 delete process.env.THREADBEAR_CHECK_FRESH;
+
+// Tests never report to Sentry.
+process.env.THREADBEAR_SENTRY = 'off';

@@ -128,10 +128,20 @@ agent_backoff_until=0
 # OpenCode 2 leaves a background service behind even with --standalone, so
 # it's stopped after every model round and when the night ends.
 stop_opencode() { pkill -f "$oc_home/bin/opencode" 2>/dev/null || true; }
+# Children by ps, not pkill -P: Homebrew's proctools pkill can match every
+# process when given -P without a pattern (scripts/hangup-guard.sh).
+kill_probe() {
+  [ -n "${probe_pid:-}" ] || return 0
+  local kid
+  for kid in $(ps -A -o pid= -o ppid= 2>/dev/null | awk -v p="$probe_pid" '$2 == p { print $1 }'); do
+    kill -KILL "$kid" 2>/dev/null || true
+  done
+  kill -KILL "$probe_pid" 2>/dev/null || true
+}
 # A round runs in its own process group (see the cap below), so the night
 # ending early has to stop it itself.
 pid=""
-trap 'stop_opencode; [ -z "$pid" ] || kill -TERM -- "-$pid" 2>/dev/null; [ -z "${probe_pid:-}" ] || { pkill -KILL -P "$probe_pid"; kill -KILL "$probe_pid"; } 2>/dev/null' EXIT
+trap 'stop_opencode; [ -z "$pid" ] || kill -TERM -- "-$pid" 2>/dev/null; kill_probe' EXIT
 
 # Whether making a folder on the build volume is held up. The check folder
 # (~/.cache/threadbear-check/gpui) is a volume on Tinker Desk's USB SSD, so

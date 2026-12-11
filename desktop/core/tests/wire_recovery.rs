@@ -605,3 +605,561 @@ fn provider_capabilities_follow_hello_and_fall_back_field_by_field() {
     assert!(!old.has_auto_mode("new") && !old.can_rewind("new"));
     assert!(old.effort_levels(None, &[], "new").is_empty());
 }
+
+fn collect_rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_rust_files(&path, out);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+fn strip_comments_and_strings(text: &str) -> String {
+    let text = text.replace("\r\n", "\n");
+    let b = text.as_bytes();
+    let mut out = vec![b' '; b.len()];
+    let mut i = 0;
+    while i < b.len() {
+        let c = b[i];
+        if c == b'\n' {
+            out[i] = b'\n';
+            i += 1;
+        } else if c == b'/' && b.get(i + 1) == Some(&b'/') {
+            while i < b.len() && b[i] != b'\n' {
+                i += 1;
+            }
+        } else if c == b'/' && b.get(i + 1) == Some(&b'*') {
+            i += 2;
+            let mut depth = 1u32;
+            while i < b.len() && depth > 0 {
+                if b[i] == b'/' && b.get(i + 1) == Some(&b'*') {
+                    depth += 1;
+                    i += 2;
+                } else if b[i] == b'*' && b.get(i + 1) == Some(&b'/') {
+                    depth -= 1;
+                    i += 2;
+                } else {
+                    if b[i] == b'\n' {
+                        out[i] = b'\n';
+                    }
+                    i += 1;
+                }
+            }
+        } else if c == b'"' {
+            i += 1;
+            while i < b.len() && b[i] != b'"' {
+                if b[i] == b'\\' {
+                    i += 1;
+                }
+                if i < b.len() && b[i] == b'\n' {
+                    out[i] = b'\n';
+                }
+                i += 1;
+            }
+            i += 1;
+        } else {
+            out[i] = c;
+            i += 1;
+        }
+    }
+    let code = String::from_utf8(out).unwrap_or_default();
+    match code
+        .find("#[cfg(test)]\nmod ")
+        .or_else(|| code.find("#[cfg(all(test"))
+    {
+        Some(at) => code[..at].to_owned(),
+        None => code,
+    }
+}
+
+#[test]
+fn no_deny_unknown_fields_in_core_src() {
+    let core_src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    collect_rust_files(&core_src, &mut files);
+    files.sort();
+    assert!(
+        files.len() > 80,
+        "only {} Rust files found in desktop/core/src",
+        files.len()
+    );
+    let mut found = Vec::new();
+    for file in files.iter().filter(|f| {
+        f.file_name()
+            .and_then(|n| n.to_str())
+            .is_none_or(|n| n != "tests.rs" && !n.ends_with("_tests.rs"))
+    }) {
+        let rel = file
+            .strip_prefix(&core_src)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        let code = strip_comments_and_strings(&std::fs::read_to_string(file).unwrap());
+        for (n, line) in code.lines().enumerate() {
+            if line.contains("deny_unknown_fields") {
+                found.push(format!("core/src/{rel}:{}: {}", n + 1, line.trim()));
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "protocol structs must stay tolerant of unknown fields added by newer runners (never use `#[serde(deny_unknown_fields)]`):\n{}",
+        found.join("\n")
+    );
+}
+
+#[test]
+fn wire_decoders_tolerate_unknown_fields_and_future_event_types() {
+    use threadbear_core::{
+        highlights::{Panel, ProjectInfo, Schedule},
+        inbox::ThreadList,
+        reducer::{Event, EventPayload, EventsPage, TranscriptModel},
+        reply_buttons::ReplyButton,
+        slash::decode_commands,
+    };
+
+    // Known event with extra unknown fields decodes cleanly.
+    let known_event = Event::decode(&json!({
+        "seq": 1,
+        "ts": "2026-12-10T00:00:00Z",
+        "threadId": "t1",
+        "type": "user.message",
+        "text": "Hello from the future",
+        "futureScalar": 42,
+        "futureNested": { "deep": [true, "x"] }
+    }))
+    .expect("known event with unknown keys must still decode");
+    assert_eq!(known_event.seq, 1);
+    assert_eq!(known_event.type_, "user.message");
+    assert!(matches!(
+        known_event.payload,
+        EventPayload::UserMessage { ref text, .. } if text == "Hello from the future"
+    ));
+
+    // Unknown event type preserves its seq as EventPayload::Unknown so the
+    // feed never stalls asking for a missing seq.
+    let future_event = Event::decode(&json!({
+        "seq": 2,
+        "ts": "2026-12-10T00:00:01Z",
+        "threadId": "t1",
+        "type": "future.synthetic.event",
+        "futurePayload": { "version": 99, "items": ["a", "b"] }
+    }))
+    .expect("unknown event type must decode as EventPayload::Unknown");
+    assert_eq!(future_event.seq, 2);
+    assert_eq!(future_event.type_, "future.synthetic.event");
+    assert_eq!(future_event.payload, EventPayload::Unknown);
+
+    // EventsPage + TranscriptModel absorb both extra keys and future events.
+    let page = EventsPage::decode(&json!({
+        "events": [
+            {
+                "seq": 1,
+                "ts": "2026-12-10T00:00:00Z",
+                "threadId": "t1",
+                "type": "user.message",
+                "text": "Keep me",
+                "futureKey": true
+            },
+            {
+                "seq": 2,
+                "ts": "2026-12-10T00:00:01Z",
+                "threadId": "t1",
+                "type": "future.synthetic.event",
+                "unknownBlob": [1, 2, 3]
+            },
+            {
+                "seq": 3,
+                "ts": "2026-12-10T00:00:02Z",
+                "threadId": "t1",
+                "type": "assistant.text",
+                "itemId": "i1",
+                "text": "Still shown",
+                "futureKey": "ignored"
+            }
+        ],
+        "hasMore": false,
+        "futurePageField": { "cursor": "next" }
+    }))
+    .expect("EventsPage with unknown fields and event types must decode");
+    assert_eq!(page.events.len(), 3);
+    assert_eq!(page.events[1].payload, EventPayload::Unknown);
+    let mut model = TranscriptModel::new(None);
+    model.load(page.events, &[]);
+    assert!(
+        model.rows().len() >= 2,
+        "known events before and after a future event must still render"
+    );
+
+    // Core list, hello, remote, project, schedule, panel, button and slash
+    // decoders all ignore unknown keys.
+    let list = ThreadList::decode(&json!({
+        "threads": [{ "id": "t1", "title": "Future thread", "futureCol": [1, 2] }],
+        "futureMeta": { "ok": true }
+    }))
+    .expect("ThreadList must tolerate unknown fields");
+    assert_eq!(list.rows.len(), 1);
+    assert_eq!(list.rows[0].title, "Future thread");
+
+    let logins = RunnerLogins::from_hello(&json!({
+        "providers": [{ "id": "claude", "name": "Claude", "futureCap": true }],
+        "accounts": [{
+            "id": "claude-main",
+            "provider": "claude",
+            "models": [{ "id": "m1", "title": "Model 1", "futurePricing": 9 }],
+            "futureAccountFlag": "x"
+        }],
+        "pools": [{ "id": "p1", "accountIds": ["claude-main"], "futureWeight": 1 }],
+        "defaults": { "cwd": "/work", "futureDefault": true },
+        "futureHelloKey": 123
+    }));
+    assert_eq!(logins.accounts.len(), 1);
+    assert_eq!(logins.accounts[0].models.len(), 1);
+    assert_eq!(logins.pools.len(), 1);
+
+    let remote = decode_remote_threads(&json!({
+        "threads": [{
+            "runnerId": "cloud",
+            "threadId": "12345678-1234-1234-1234-123456789abc",
+            "title": "Remote future",
+            "futureRemoteField": { "x": 1 }
+        }],
+        "ready": true,
+        "futureIndexField": "ignored"
+    }));
+    assert_eq!(remote.threads.len(), 1);
+    assert!(remote.can_remove_missing());
+
+    let projects = ProjectInfo::list(&json!([{
+        "id": "p1",
+        "title": "Proj",
+        "links": [{ "title": "Site", "url": "https://example.com", "futureLink": 1 }],
+        "futureProject": true
+    }]));
+    assert_eq!(projects.len(), 1);
+
+    let schedules = Schedule::list(&json!([{
+        "id": "s1",
+        "title": "Daily",
+        "runs": [],
+        "lastRun": { "at": "2026-12-10T00:00:00Z", "outcome": "sent", "futureRunField": 1 },
+        "futureSchedule": "x"
+    }]));
+    assert_eq!(schedules.len(), 1);
+
+    let panel = Panel::from_value(&json!({
+        "id": "panel1",
+        "title": "Panel",
+        "futurePanel": { "nested": true }
+    }))
+    .expect("Panel must tolerate unknown fields");
+    assert_eq!(panel.title, "Panel");
+
+    let button = ReplyButton::decode(&json!({
+        "id": "btn1",
+        "title": "Go",
+        "start": { "text": "Do it", "cwd": "/work", "futureStart": 1 },
+        "futureButton": "ok"
+    }))
+    .expect("ReplyButton must tolerate unknown scalar fields");
+    assert_eq!(button.title, "Go");
+
+    let commands = decode_commands(&json!({
+        "commands": [{ "name": "help", "description": "Help", "futureCmd": true }],
+        "futureList": 1
+    }));
+    assert_eq!(commands.len(), 1);
+    assert_eq!(commands[0].name, "help");
+}
+
+fn extract_braced_block(code: &str, open_brace: usize) -> &str {
+    let bytes = code.as_bytes();
+    assert_eq!(bytes[open_brace], b'{');
+    let mut depth = 0u32;
+    for (i, &b) in bytes.iter().enumerate().skip(open_brace) {
+        match b {
+            b'{' => depth += 1,
+            b'}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return &code[open_brace + 1..i];
+                }
+            }
+            _ => {}
+        }
+    }
+    panic!("unclosed braced block starting at byte {open_brace}");
+}
+
+fn split_top_level_commas(body: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut start = 0;
+    let (mut brace, mut paren, mut bracket) = (0u32, 0u32, 0u32);
+    for (i, b) in body.bytes().enumerate() {
+        match b {
+            b'{' => brace += 1,
+            b'}' => brace = brace.saturating_sub(1),
+            b'(' => paren += 1,
+            b')' => paren = paren.saturating_sub(1),
+            b'[' => bracket += 1,
+            b']' => bracket = bracket.saturating_sub(1),
+            b',' if brace == 0 && paren == 0 && bracket == 0 => {
+                parts.push(&body[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&body[start..]);
+    parts
+}
+
+fn strip_outer_attributes(mut item: &str) -> &str {
+    loop {
+        item = item.trim_start();
+        let Some(rest) = item.strip_prefix("#[") else {
+            return item;
+        };
+        let mut depth = 1u32;
+        let mut end = None;
+        for (i, b) in rest.bytes().enumerate() {
+            match b {
+                b'[' => depth += 1,
+                b']' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = Some(i + 1);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let Some(end) = end else {
+            panic!("unclosed attribute bracket");
+        };
+        item = &rest[end..];
+    }
+}
+
+fn is_rust_ident(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes()
+            .enumerate()
+            .all(|(i, b)| b == b'_' || b.is_ascii_alphabetic() || (i > 0 && b.is_ascii_digit()))
+}
+
+fn parse_thread_summary_fields(inbox_rs: &str) -> Vec<String> {
+    let code = strip_comments_and_strings(inbox_rs);
+    let Some(start) = code.find("pub struct ThreadSummary") else {
+        panic!("pub struct ThreadSummary not found in inbox.rs");
+    };
+    let Some(rel_open) = code[start..].find('{') else {
+        panic!("ThreadSummary opening brace not found");
+    };
+    let body = extract_braced_block(&code, start + rel_open);
+    let mut fields = Vec::new();
+    for raw in split_top_level_commas(body) {
+        let decl = strip_outer_attributes(raw).trim();
+        if decl.is_empty() {
+            continue;
+        }
+        let Some((head, _ty)) = decl.split_once(':') else {
+            panic!("unexpected ThreadSummary item without `:`: {decl:?}");
+        };
+        let head = head.trim();
+        let name = head
+            .strip_prefix("pub")
+            .filter(|rest| rest.starts_with(char::is_whitespace))
+            .map(str::trim)
+            .unwrap_or_else(|| panic!("expected `pub <field>:` on ThreadSummary, got: {decl:?}"));
+        assert!(
+            is_rust_ident(name),
+            "parsed invalid ThreadSummary field name {name:?} from {decl:?}"
+        );
+        fields.push(name.to_owned());
+    }
+    assert!(
+        fields.len() >= 60,
+        "expected >= 60 fields on ThreadSummary, parsed only {}",
+        fields.len()
+    );
+    fields
+}
+
+fn parse_remote_summary_assigned_fields(remote_rs: &str) -> std::collections::BTreeSet<String> {
+    let code = strip_comments_and_strings(remote_rs);
+    let Some(fn_start) = code.find("fn summary(") else {
+        panic!("fn summary(...) not found in remote.rs");
+    };
+    let Some(rel_open) = code[fn_start..].find('{') else {
+        panic!("fn summary opening brace not found");
+    };
+    let fn_body = extract_braced_block(&code, fn_start + rel_open);
+    let Some(lit_start) = fn_body.find("ThreadSummary") else {
+        panic!("ThreadSummary literal not found in remote::summary");
+    };
+    let after_name = &fn_body[lit_start + "ThreadSummary".len()..];
+    let ws = after_name.len() - after_name.trim_start().len();
+    let lit_open = lit_start + "ThreadSummary".len() + ws;
+    assert_eq!(
+        fn_body.as_bytes().get(lit_open),
+        Some(&b'{'),
+        "expected `ThreadSummary {{ ... }}` inside remote::summary"
+    );
+    let lit_body = extract_braced_block(fn_body, lit_open);
+    let mut assigned = std::collections::BTreeSet::new();
+    for raw in split_top_level_commas(lit_body) {
+        let item = strip_outer_attributes(raw).trim();
+        if item.is_empty() || item.starts_with("..") {
+            continue;
+        }
+        let name = item.split_once(':').map_or(item, |(lhs, _)| lhs).trim();
+        assert!(
+            is_rust_ident(name),
+            "parsed invalid field initializer {name:?} in remote::summary from {item:?}"
+        );
+        assigned.insert(name.to_owned());
+    }
+    assert!(
+        assigned.len() >= 20,
+        "expected >= 20 assigned fields in remote::summary, parsed only {}",
+        assigned.len()
+    );
+    assigned
+}
+
+#[test]
+fn remote_summary_accounts_for_every_thread_summary_field() {
+    // Every `ThreadSummary` field omitted by `remote::summary` (left at
+    // `..Default::default()`) must be classified here with why remote
+    // `threadIndex` rows omit it. Adding a new field to `ThreadSummary` will
+    // fail this test until it is wired into `remote::summary` or listed here.
+    const LOCAL_ONLY_SUMMARY_FIELDS: &[&str] = &[
+        // Outside-content hold state (runner/src/runner/outside.ts): sent on full
+        // runner summaries and relayed updates, not replicated to `threadIndex`.
+        "outside",
+        "outside_at",
+        // Live turn usage/cost counters: omitted from `threadIndex` to avoid
+        // churning sidebar writes on every turn tick.
+        "context_tokens",
+        "context_window",
+        "cost_usd",
+        // Detailed turn-completion and open-ask state: `threadIndex` projects
+        // sidebar urgency into `needsYou` and `waitState`; cards load when watched.
+        "needs",
+        "asks",
+        "asks_seq",
+        "asks_after_jobs",
+        "pending_reviews",
+        // Legacy timestamp fallback: `remote::summary` folds `row["updatedAt"]`
+        // directly into `last_activity_at`.
+        "updated_at",
+        // Local runner wake/hibernation triggers: remote sidebar sorting uses
+        // `snoozedUntil` (and year-9999 restart encoding) plus `waitState`.
+        "snoozed_until_release",
+        "wake_when",
+        "waiting_on",
+        "awaiting_app_restart",
+        "awaiting_runs",
+        "awaiting_app",
+        "woke",
+        // Quiet-inbox auto-archive metadata (`Settings.quietInbox`): local
+        // runner classification only, not replicated to `threadIndex`.
+        "quietly_archived",
+        // Local turn-pause and auto-resume state: not replicated to `threadIndex`
+        // (full status loads while watching the remote thread).
+        "waiting_for_room",
+        "carry_on_at_reset",
+        "waiting_for_network",
+        // Live background jobs and subagents: omitted from `threadIndex` rows
+        // and streamed when the remote thread is opened.
+        "background",
+        "subagents",
+        // Local project registry memberships: remote coordinator identity rides
+        // on `coordinatorProjectId` instead.
+        "projects",
+        // Local sidebar nesting detach flag (`nested.rs`): `threadIndex` omits
+        // `startedBy.threadId`, and remote threads never nest under local ones.
+        "detached",
+        // Local runner schedule attachment: omitted from `threadIndex`.
+        "schedule",
+        // Thread rail items and highlights version stamp: local/watched thread
+        // UI state, omitted from `threadIndex`.
+        "panels",
+        "actions",
+        "patches",
+        "hooks",
+        "highlights_at",
+        // Machine-local git worktree attachment: omitted from `threadIndex`.
+        "worktree",
+        // Local runner release-handover marker: only applies to this machine.
+        "on_old_runner",
+        // Sharing link state: never on `threadIndex` rows; preserved across
+        // index refreshes via `inbox::keep_local_marks` and relayed updates.
+        "share",
+        // Local onboarding tour sample marker (`threads.samples`): never indexed.
+        "sample",
+        // Pending agent panel-open request (`panel_requests.rs`): local/watched
+        // thread UI prompt, omitted from `threadIndex`.
+        "panel_request",
+    ];
+
+    let core_src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let inbox_rs = std::fs::read_to_string(core_src.join("inbox.rs")).unwrap();
+    let remote_rs = std::fs::read_to_string(core_src.join("remote.rs")).unwrap();
+
+    let summary_fields = parse_thread_summary_fields(&inbox_rs);
+    let summary_set: std::collections::BTreeSet<&str> =
+        summary_fields.iter().map(String::as_str).collect();
+    let remote_assigned = parse_remote_summary_assigned_fields(&remote_rs);
+
+    let mut local_only = std::collections::BTreeSet::new();
+    let mut duplicates = Vec::new();
+    for &field in LOCAL_ONLY_SUMMARY_FIELDS {
+        if !local_only.insert(field) {
+            duplicates.push(field);
+        }
+    }
+    assert!(
+        duplicates.is_empty(),
+        "duplicate entries in LOCAL_ONLY_SUMMARY_FIELDS: {duplicates:?}"
+    );
+
+    let unaccounted: Vec<&str> = summary_fields
+        .iter()
+        .map(String::as_str)
+        .filter(|f| !remote_assigned.contains(*f) && !local_only.contains(*f))
+        .collect();
+    assert!(
+        unaccounted.is_empty(),
+        "ThreadSummary field(s) silently dropped by remote::summary's `..Default::default()`: {unaccounted:?}\n\
+         Wire each field in desktop/core/src/remote.rs::summary(...) or classify it in LOCAL_ONLY_SUMMARY_FIELDS with a comment."
+    );
+
+    let overlap: Vec<&str> = local_only
+        .iter()
+        .copied()
+        .filter(|f| remote_assigned.contains(*f))
+        .collect();
+    assert!(
+        overlap.is_empty(),
+        "field(s) now assigned in remote::summary must be removed from LOCAL_ONLY_SUMMARY_FIELDS: {overlap:?}"
+    );
+
+    let stale: Vec<&str> = local_only
+        .iter()
+        .copied()
+        .filter(|f| !summary_set.contains(*f))
+        .collect();
+    assert!(
+        stale.is_empty(),
+        "stale field(s) in LOCAL_ONLY_SUMMARY_FIELDS no longer exist on ThreadSummary: {stale:?}"
+    );
+}

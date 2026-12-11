@@ -2727,6 +2727,31 @@ test("a Claude or Codex thread's instructions point at the guide", async () => {
   assert.ok(TOOL_GUIDANCE.includes(guidePath()), TOOL_GUIDANCE);
 });
 
+test('Claude and Codex standing instructions include the same core capability clauses', async () => {
+  const { FILING_PROJECTS, guideLine, patchesLine, serverInstructions, SHOWING_THE_USER } = await import('../../src/threadbear-mcp.ts');
+  const { ONE_REPLY_TOOL_GUIDANCE, TOOL_GUIDANCE } = await import('../../src/adapters/codex/tools.ts');
+  const clauses: [string, string][] = [
+    ['guideLine', guideLine()],
+    ['patchesLine', patchesLine()],
+    ['SHOWING_THE_USER', SHOWING_THE_USER],
+    ['FILING_PROJECTS', FILING_PROJECTS],
+  ];
+  for (const [label, clause] of clauses) {
+    assert.ok(clause.length > 0, `${label} should be non-empty in checkout`);
+  }
+  const variants: [string, string][] = [
+    ['claude (one reply)', serverInstructions('self', { one: true, bulletReplies: true, projects: true })],
+    ['claude (bullet replies)', serverInstructions('self', { one: false, bulletReplies: true, projects: true })],
+    ['codex (one reply)', ONE_REPLY_TOOL_GUIDANCE],
+    ['codex (bullet replies)', TOOL_GUIDANCE],
+  ];
+  for (const [who, text] of variants) {
+    for (const [label, clause] of clauses) {
+      assert.ok(text.includes(clause), `${who} standing instructions missing ${label}`);
+    }
+  }
+});
+
 // A turn that wrote its message and stopped is nudged to call end_turn, told
 // "your message above is the reply". Asking for a reply after that got a
 // second one that took the first's place: thread 9bc89060's real answer folded

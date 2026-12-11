@@ -135,11 +135,25 @@ export function windowAt(x: number, y: number): { pid: number; owner: string } |
 }
 
 /**
+ * Refuses real-screen input unless THREADBEAR_ALLOW_REAL_SCREEN=1 is set
+ * (exported only on a dedicated desktop host such as Tinker Desk). Prevents an
+ * agent from taking over the pointer or keyboard on a Mac someone is using.
+ */
+export function assertRealScreenAllowed(env: NodeJS.ProcessEnv = process.env): void {
+  if (env.THREADBEAR_ALLOW_REAL_SCREEN === '1') return;
+  throw new Error(
+    'Real-screen input is refused without THREADBEAR_ALLOW_REAL_SCREEN=1 (never run real pointer/key tools on a Mac in use). ' +
+      'Run it on Tinker Desk instead: ssh tinker-desk \'~/.local/bin/desk "<cmd>"\'. No events were posted.',
+  );
+}
+
+/**
  * Stops before any real event if the app's window isn't the one on top at
  * every point it's about to press: on 10 Nov another job's windows covered
  * the test window on Tinker Desk, and the drags went to them instead.
  */
 export function assertInFront(pid: number, points: [number, number][]): void {
+  assertRealScreenAllowed();
   assertOwnScreen();
   for (const [x, y] of points) {
     const top = windowAt(x, y);
@@ -251,6 +265,7 @@ export function sessionProblem(sessions: ConsoleSession[], me: string): string {
 
 /** Throws unless this login has the screen, unlocked. */
 export function assertOwnScreen(read = consoleSessions): void {
+  if (read === consoleSessions) assertRealScreenAllowed();
   const problem = sessionProblem(read(), os.userInfo().username);
   if (problem) throw new Error(`${problem}. No events were posted.`);
 }
@@ -400,6 +415,7 @@ export function guardPath(pids: number[], from: Point, to: Point, screen: Screen
 /** Runs a helper that posts real events; tests hand in their own to see what would have been posted. */
 export type Post = (tool: string, args: string[], env: Record<string, string>) => void;
 const execPost: Post = (tool, args, env) => {
+  assertRealScreenAllowed();
   execFileSync(tool, args, { env: { ...process.env, ...env } });
 };
 
@@ -442,6 +458,7 @@ export function realGripDrag(tool: string, from: Point, to: Point, hold: number,
 
 /** What post-gesture needs to look again under the fingers after its hover. */
 export function gestureGuard(pid: number): Record<string, string> {
+  assertRealScreenAllowed();
   return { PG_GUARD: windowAtTool(), PG_PID: String(pid) };
 }
 
@@ -468,5 +485,6 @@ export function pointer(): Point {
 }
 /** Puts the pointer back where it was, without a click. */
 export function movePointer([x, y]: Point): void {
+  assertRealScreenAllowed();
   execFileSync(pointerHelper(), [String(x), String(y)]);
 }

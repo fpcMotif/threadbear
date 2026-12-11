@@ -37,3 +37,22 @@ test('the real-screen guards post only when this login has the screen, unlocked'
   assert.match(sessionProblem([{ ...me, onConsole: false }], 'mikeysee'), /login window/);
   assert.throws(() => assertOwnScreen(() => [{ user: 'someone-else', onConsole: true, locked: false }]), /No events were posted/);
 });
+
+test('real-screen entry points refuse without THREADBEAR_ALLOW_REAL_SCREEN=1 and print the Tinker Desk command', async () => {
+  const { assertInFront, assertOwnScreen, assertRealScreenAllowed, gestureGuard, guardInput, movePointer } = await import('../../../features/tools/real-screen.ts');
+  const prev = process.env.THREADBEAR_ALLOW_REAL_SCREEN;
+  delete process.env.THREADBEAR_ALLOW_REAL_SCREEN;
+  try {
+    assert.throws(() => assertRealScreenAllowed({}), /THREADBEAR_ALLOW_REAL_SCREEN=1.*ssh tinker-desk.*No events were posted/);
+    assert.throws(() => assertRealScreenAllowed({ THREADBEAR_ALLOW_REAL_SCREEN: '0' }), /ssh tinker-desk/);
+    assert.doesNotThrow(() => assertRealScreenAllowed({ THREADBEAR_ALLOW_REAL_SCREEN: '1' }));
+    assert.throws(() => assertInFront(100, [[400, 400]]), /THREADBEAR_ALLOW_REAL_SCREEN=1.*ssh tinker-desk/);
+    assert.throws(() => assertOwnScreen(), /THREADBEAR_ALLOW_REAL_SCREEN=1.*ssh tinker-desk/);
+    assert.throws(() => guardInput(100, [[400, 400]]), /THREADBEAR_ALLOW_REAL_SCREEN=1.*ssh tinker-desk/);
+    assert.throws(() => gestureGuard(100), /THREADBEAR_ALLOW_REAL_SCREEN=1.*ssh tinker-desk/);
+    assert.throws(() => movePointer([400, 400]), /THREADBEAR_ALLOW_REAL_SCREEN=1.*ssh tinker-desk/);
+  } finally {
+    if (prev === undefined) delete process.env.THREADBEAR_ALLOW_REAL_SCREEN;
+    else process.env.THREADBEAR_ALLOW_REAL_SCREEN = prev;
+  }
+});

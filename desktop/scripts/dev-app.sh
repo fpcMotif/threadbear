@@ -9,4 +9,5 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # THREADBEAR_NODE, else the node on PATH, else nvm's newest, else Homebrew's.
 . "$here/../../runner/scripts/find-node.sh"
 node="$(threadbear_find_node)"
+export THREADBEAR_SENTRY=off
 exec "$node" "$here/dev-app.ts" "$@"

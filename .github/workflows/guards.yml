@@ -8,6 +8,15 @@
 # - shared-copies.test.ts: shared/'s files and their copies in ios/ and
 #   android-native/
 # - site-wrangler.test.ts: site/'s Wrangler pin and the wrapper that runs it
+# - credential-boundary.test.ts: OAuth/Keychain/year-token boundaries across
+#   runner/src/, scripts/ and desktop/
+# - script-hygiene.test.ts: repo scripts, tracked fixtures/screenshots, e2e
+#   models/homes, Cargo pins/features, Windows test lists and fuzz-agent sync
+# - ui-copy.test.ts: em-dash and eyebrow/kicker copy guards across iOS,
+#   Android and Web
+# - sentry.test.ts: Sentry opt-out and scrubbing across runner, convex,
+#   relay, desktop and dev/test entry points
+# - docs-links.test.ts: relative markdown links across all tracked docs
 #
 # Adding those paths to runner.yml instead would run its six jobs (an hour
 # on Windows) for nearly every change.
@@ -71,3 +80,8 @@ jobs:
           test/unit/desktop-ci-paths.test.ts
           test/unit/shared-copies.test.ts
           test/unit/site-wrangler.test.ts
+          test/unit/credential-boundary.test.ts
+          test/unit/script-hygiene.test.ts
+          test/unit/ui-copy.test.ts
+          test/unit/sentry.test.ts
+          test/unit/docs-links.test.ts

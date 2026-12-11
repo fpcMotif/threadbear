@@ -134,6 +134,7 @@ mod page {
     use threadbear_core::reducer::DesignReview;
 
     #[allow(
+        clippy::allow_attributes,
         dead_code,
         reason = "no page's view here yet, so nothing says these; the Mac's does"
     )]
@@ -147,6 +148,7 @@ mod page {
     }
 
     #[allow(
+        clippy::allow_attributes,
         dead_code,
         reason = "no page's view here yet, so none is made; the Mac's is"
     )]

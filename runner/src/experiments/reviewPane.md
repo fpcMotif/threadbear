@@ -17,4 +17,4 @@ Nothing in the runner but this file: the app uses the review calls that were the
 
 ## Taking it out
 
-Delete this file, `pane.rs` and its lines in `review_window.rs` (`open_review_where` goes back to `open_review_window`), the hooks listed above, the page's source, its two build files, `pane:build` in package.json and `review-pane.html`, the `Pane` document with `plainScroll` in the web view, the mock's `TB_MOCK_REVIEW_PANE`, and `features/review-pane.feature` with its steps and its row in `docs/gpui-port/features.md`. `web/single-file.ts` stays: the board's build uses it too.
+Delete this file, `pane.rs` and its lines in `review_window.rs` (`open_review_where` goes back to `open_review_window`), the hooks listed above, the page's source, its two build files, `pane:build` in package.json and `review-pane.html`, the `Pane` document with `plainScroll` in the web view, the mock's `TB_MOCK_REVIEW_PANE`, and `features/review-pane.feature` with its steps and its entry in `features/manifest.json`. `web/single-file.ts` stays: the board's build uses it too.

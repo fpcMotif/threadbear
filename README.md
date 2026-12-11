@@ -174,43 +174,9 @@ fine, setup forks it for you as long as `gh` is logged in.
 
 ## For agents
 
-If you're an agent, start here:
-
-- **Installing it for someone:** check the code against
-  [docs/on-your-mac.md](docs/on-your-mac.md), then follow
-  [INSTALL.md](INSTALL.md).
-- **Working on the code:** read [AGENTS.md](AGENTS.md) first for the rules,
-  then [runner/README.md](runner/README.md) and
-  [desktop/README.md](desktop/README.md) for how it fits together, and the
-  part of [docs/protocol.md](docs/protocol.md), the contract between the
-  runner and the apps, that you're changing. Finished plans are kept as
-  history in [docs/archive/](docs/archive/).
-- **Sending Mike a change:** [CONTRIBUTING.md](CONTRIBUTING.md) says what
-  he takes and how, so read it before you start.
-- **The backend, iPhone app and website:**
-  [docs/convex-backend.md](docs/convex-backend.md),
-  [ios/README.md](ios/README.md) and [docs/website.md](docs/website.md).
-- **Helping someone use it:** [docs/guide.md](docs/guide.md).
-- **Bringing in Mike's updates:**
-  [docs/bringing-in-updates.md](docs/bringing-in-updates.md), with the
-  background in [docs/setup-and-updates.md](docs/setup-and-updates.md).
-- **Taking features out, or shipping your own build:**
-  [docs/forking.md](docs/forking.md) (what's Mike's: bundle ids, keys,
-  Sentry, the push relay).
-
-Where things are:
-
-- `runner/`: the runner (TypeScript), the background process that drives the
-  `claude` and `codex` CLIs, and Grok, Cursor, OpenCode and Gemini
-  (Antigravity) over the Agent Client Protocol
-- `desktop/`: the desktop app (Rust and GPUI), for Mac, Windows and Linux
-- `ios/`: the iPhone app, `android-native/`: the Android app
-- `convex/`: the backend, `web/`: the website
-- `relay/`: the push relay (Mike's, shared by everyone)
-- `mock-runner/`: a stand-in runner with demo threads, for the apps' tests,
-  `shared/`: what more than one app uses (test cases, pictures, Pele)
-- `site/`: the landing page at threadbear.mikecann.app
-- `docs/`: how it all works
+- **Installing:** check the code against [docs/on-your-mac.md](docs/on-your-mac.md), then follow [INSTALL.md](INSTALL.md).
+- **Developing:** read [AGENTS.md](AGENTS.md).
+- **Contributing:** read [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Licence
 

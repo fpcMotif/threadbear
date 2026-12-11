@@ -1,5 +1,5 @@
 // check.sh --quick (what tb land runs) runs features/verify-pairing.mjs when
-// a spec, its steps or features.md changed. On 13 Nov a board.feature with
+// a spec, its steps or features/manifest.json changed. On 13 Nov a board.feature with
 // its id tag on the Feature line, not on each scenario, passed tb land and
 // then failed the Desktop workflow on all three systems at that step
 // (actions run 43435160875), holding up every desktop landing after it.
@@ -37,7 +37,10 @@ function checkout(feature: string, typecheck = 'true') {
   put('package.json', JSON.stringify({ scripts: { 'convex:typecheck': 'true', 'web:typecheck': 'true', 'web:test': 'true', lint: 'true', 'lint:files': 'true', 'lint:mock-runner': 'true' } }));
   put('node_modules/.keep', '');
   put('mock-runner/ok.mjs', '');
-  put('docs/gpui-port/features.md', '| `highlights.board` | The board |\n');
+  put('features/manifest.json', JSON.stringify({
+    metaTags: [],
+    areas: [{ area: 'Highlights', features: [{ id: 'highlights.board', name: 'The board', summary: '' }] }],
+  }));
   put('features/board.feature', feature);
   put('features/steps/board.steps.ts', '');
   // The steps' typecheck (features/tsconfig.json), a stand-in too.
@@ -65,7 +68,7 @@ test('a spec whose scenarios have no id tag fails --quick', () => {
     const r = quick(root, ['features/board.feature']);
     assert.equal(r.status, 1, r.out);
     assert.match(r.out, /^FAIL  feature pairing/m, r.out);
-    assert.match(r.out, /board\.feature:4 has no features\.md id tag/, r.out);
+    assert.match(r.out, /board\.feature:4 has no features\/manifest\.json id tag/, r.out);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -74,11 +77,29 @@ test('a spec whose scenarios have no id tag fails --quick', () => {
 test('the same spec tagged per scenario passes, and so does each kind of file it reads', () => {
   const root = checkout(perScenario);
   try {
-    for (const changed of ['features/board.feature', 'features/steps/board.steps.ts', 'docs/gpui-port/features.md', 'features/verify-pairing.mjs']) {
+    for (const changed of ['features/board.feature', 'features/steps/board.steps.ts', 'features/manifest.json', 'features/verify-pairing.mjs']) {
       const r = quick(root, [changed]);
       assert.equal(r.status, 0, `${changed}: ${r.out}`);
       assert.match(r.out, /^ok    feature pairing/m, `${changed}: ${r.out}`);
     }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('duplicate feature ids in features/manifest.json fail --quick', () => {
+  const root = checkout(perScenario);
+  try {
+    fs.writeFileSync(path.join(root, 'features/manifest.json'), JSON.stringify({
+      metaTags: [],
+      areas: [{ area: 'Highlights', features: [
+        { id: 'highlights.board', name: 'The board', summary: '' },
+        { id: 'highlights.board', name: 'Duplicate board', summary: '' },
+      ] }],
+    }));
+    const r = quick(root, ['features/manifest.json']);
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /duplicate feature id "highlights\.board"/, r.out);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

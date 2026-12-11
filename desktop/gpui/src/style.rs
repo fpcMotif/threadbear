@@ -740,6 +740,7 @@ fn system_increase_contrast() -> bool {
 
 #[cfg(target_os = "macos")]
 #[allow(
+    clippy::allow_attributes,
     deprecated,
     reason = "NSAppearance's current-appearance calls, which AppKit still honours and has no per-thread replacement for"
 )]
@@ -943,6 +944,7 @@ pub(crate) fn refresh_system_accent(cx: &mut App) {
 
 #[cfg(target_os = "macos")]
 #[allow(
+    clippy::allow_attributes,
     deprecated,
     reason = "NSAppearance's current-appearance calls, which AppKit still honours and has no per-thread replacement for"
 )]
@@ -1007,6 +1009,7 @@ fn srgb_rgba(r: f32, g: f32, b: f32) -> Rgba {
 // but does the same for a moment on the main thread.
 #[cfg(target_os = "macos")]
 #[allow(
+    clippy::allow_attributes,
     deprecated,
     reason = "NSAppearance's current-appearance calls, which AppKit still honours and has no per-thread replacement for"
 )]

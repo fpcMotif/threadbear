@@ -365,9 +365,8 @@ fn new_file(dir: &Path, path: &Path, mode: u32) -> std::io::Result<(std::fs::Fil
 }
 
 #[cfg(all(test, unix))]
-#[allow(
+#[expect(
     clippy::unwrap_used,
-    clippy::expect_used,
     reason = "tests: a panic is the test's failure, with the line"
 )]
 mod tests {

@@ -4,7 +4,7 @@ import { startedByFlags } from './started-by-flags.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { loadConfig, runnerUrl, RunnerJsonError } from './config.ts';
+import { defaultHome, loadConfig, runnerUrl, RunnerJsonError } from './config.ts';
 import { connectTb, onDisk, ownerOnly } from './tb-connect.ts';
 import { RpcClientError, RunnerClient } from './client.ts';
 import { poolLine, sameEmailWarnings } from './pools.ts';
@@ -15,7 +15,7 @@ import type { Account, ImageRef, Pool, LibrarianStatus, PersistedEvent, Project,
 import type { Settings } from './settings.ts';
 import { backgroundFlag } from './protocol.ts';
 import { parseIsoTime, parseWhen as parseLater, relativeFuture } from './when.ts';
-import { DEV_HELP, formatModels, logsCommand, runDev } from './tb-dev.ts';
+import { DEV_HELP, formatModels, logsCommand, runDev, shQuote } from './tb-dev.ts';
 import { findWorktreePatch, isInside } from './patches.ts';
 import { patchCheckCommand } from './patch-check.ts';
 import { TRUST_ALL } from './patch-trust.ts';
@@ -326,6 +326,15 @@ async function main(argv: string[]): Promise<number> {
     // look while the runner won't start, so they still run.
     if (cmd !== 'logs' && cmd !== 'activity') return 1;
     cfg = loadConfig(process.env, { readOnly: true });
+  }
+  // Never restart the live runner from inside a thread: it ends this turn and
+  // stops other threads' work (matching install-runner.sh and deploy.mjs --now).
+  // Ask the user to run the exact command from a terminal instead.
+  if (cmd === 'restart' && !values.cancel && (process.env.THREADBEAR_THREAD_ID || process.env.THREADBARE_THREAD_ID) && onDisk(cfg.home) === onDisk(defaultHome())) {
+    const exact = ['tb', ...argv].map(shQuote).join(' ');
+    console.error("This would restart the live runner, ending this turn and stopping other threads' work. Ask the user to run it from a terminal:");
+    console.error(`  ${exact}`);
+    return 1;
   }
   if (cmd === 'logs') return logsCommand(cfg, values);
   // Loads patch files here, not in the runner: no runner needed.

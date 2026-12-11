@@ -237,6 +237,7 @@ impl MenuItem {
     /// Shown, greyed: a choice that's coming but isn't here yet. None just
     /// now (the folder's Show as icons was the last).
     #[allow(
+        clippy::allow_attributes,
         dead_code,
         reason = "none just now; kept for the next choice that's coming"
     )]

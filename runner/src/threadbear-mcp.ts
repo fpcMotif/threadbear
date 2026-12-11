@@ -3314,17 +3314,22 @@ export function patchesLine(guide = guidePath(), exists: (p: string) => boolean 
   );
 }
 
+// Shared preamble for every provider's standing instructions (Claude MCP
+// serverInstructions and Codex/ACP toolGuidance), so guideLine and patchesLine
+// cannot drift between providers.
+export function standingPreamble(): string {
+  const guide = guideLine();
+  const patches = patchesLine();
+  return userLine() + (guide ? `${guide} ` : '') + (patches ? `${patches} ` : '');
+}
+
 // What a Claude session's threadbear server tells it, standing in every
 // turn's context. Measured by the context budget test with the tools
 // (test/unit/context-budget.test.ts), so growth is a choice.
 export function serverInstructions(selfId: string, o: { one: boolean; bulletReplies: boolean; projects: boolean }): string {
-  const guide = guideLine();
-  const patches = patchesLine();
   return (
     `This session is a thread in Threadbear, the app the user runs agent threads in (thread id ${selfId}). ` +
-    userLine() +
-    (guide ? `${guide} ` : '') +
-    (patches ? `${patches} ` : '') +
+    standingPreamble() +
     'These tools manage Threadbear itself: list and read threads, start new ones, message them, rename, snooze, archive, move and delete them, schedule messages for later (once or on a cron), and keep the user\'s projects (groupings above folders with goals, state and notes) up to date. ' +
     'Use move_thread when the work belongs in another folder (for example a repo), so this thread runs there from the next turn. ' +
     `${SHOWING_THE_USER} ` +

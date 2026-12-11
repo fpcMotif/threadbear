@@ -765,7 +765,6 @@ impl InboxOrder {
 /// copying 1,400 real-sized summaries took 17 ms each time (sidebar_cost.rs).
 #[derive(Clone)]
 pub struct Section<T = ThreadSummary> {
-    #[allow(dead_code, reason = "the tests find sections by it")]
     pub key: &'static str,
     pub title: &'static str,
     pub rows: Vec<T>,
@@ -1162,11 +1161,11 @@ fn sort_sections<T: Borrow<ThreadSummary>>(
     .collect()
 }
 
-/// Whether a sidebar search finds this thread: its title or its last reply,
-/// as ThreadSections.matches has it. `query` is already lowercase.
-/// Title, preview or the librarian's search words, case and accent
-/// insensitive (`ThreadSections.matches`). The search words find a thread by
-/// what it's about when neither says it ("dentist" for a wisdom tooth
+/// Whether a sidebar search finds this thread in its title, preview, or
+/// librarian search words (`ThreadSections.matches`), case and accent
+/// insensitive (`query` is folded directly, so callers need not lowercase or
+/// strip diacritics). The search words find a thread by what it's about when
+/// neither title nor preview says it ("dentist" for a wisdom tooth
 /// appointment).
 pub fn matches(t: &ThreadSummary, query: &str) -> bool {
     let query = fold(query);
@@ -1613,9 +1612,41 @@ mod tests {
             json!({ "title": "Café plans", "preview": "Booked the RÉSUMÉ review", "keywords": "dentist wisdom tooth" }),
         );
         assert!(matches(&t, "cafe"), "an accent in the title");
-        assert!(matches(&t, "CAFÉ"));
+        assert!(
+            matches(&t, "CAFE"),
+            "uppercase query folds against accented title"
+        );
+        assert!(matches(&t, "CAFÉ"), "uppercase accented query");
+        assert!(
+            matches(&t, "CAFE\u{301}"),
+            "uppercase combining-diacritic query matches precomposed title"
+        );
+        assert!(
+            matches(&t, "PLANS"),
+            "uppercase query matches lowercase title"
+        );
         assert!(matches(&t, "resume"), "and in the preview");
+        assert!(
+            matches(&t, "RESUME"),
+            "uppercase ASCII query matches accented preview"
+        );
+        assert!(
+            matches(&t, "Résumé"),
+            "mixed-case diacritic query matches uppercase preview"
+        );
+        assert!(
+            matches(&t, "RE\u{301}VIEW"),
+            "uppercase combining-diacritic query matches plain ASCII preview"
+        );
         assert!(matches(&t, "Dentist"), "the librarian's words");
+        assert!(
+            matches(&t, "DENTIST"),
+            "uppercase query matches lowercase keywords"
+        );
+        assert!(
+            matches(&t, "DÉNTIST"),
+            "uppercase diacritic query matches plain ASCII keywords"
+        );
         assert!(!matches(&t, "dentistry"));
         assert_eq!(fold("Ångström Łódź Ñandú"), "angstrom lodz nandu");
         assert_eq!(fold("e\u{301}"), "e", "a combining accent goes too");

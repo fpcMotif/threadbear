@@ -158,7 +158,7 @@ const STEPS = [
   // .check-left-out: the pictures a check host's copy leaves out, which
   // the build takes as there.
   [/^site build$/, under('site/', 'docs/guide.md', 'docs/experiments.md', '.check-left-out')],
-  [/^feature/, (f) => under('features/', 'docs/gpui-port/', 'desktop/scripts/')(f) || rootConfig(f)],
+  [/^feature/, (f) => under('features/', 'desktop/scripts/')(f) || rootConfig(f)],
   // desktop format/lint/check/build only compile Rust (never run mock-runner).
   [/^desktop format$/, under('desktop/', 'rust-toolchain.toml')],
   [/^desktop (lint|app check|macos check|build)/, under('desktop/', 'rust-toolchain.toml', 'features/support/', 'site/app-doc-slugs.json', 'shared/')],

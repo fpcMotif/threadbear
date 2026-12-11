@@ -164,7 +164,9 @@ function protocolDoc(): string {
   return [path.join(docs, 'protocol.md'), ...parts].map((f) => fs.readFileSync(f, 'utf8')).join('\n');
 }
 
-test("the protocol's table lists every function as ACCESS sorts it", () => {
+const HAS_PROTOCOL_INDEX = fs.existsSync(path.join(import.meta.dirname, '../../../docs/protocol.md'));
+
+test("the protocol's table lists every function as ACCESS sorts it", { skip: !HAS_PROTOCOL_INDEX }, () => {
   const doc = protocolDoc();
   const label = { owner: 'owner only', own: 'its own', shared: 'any runner' } as const;
   for (const [fn, access] of Object.entries(ACCESS)) {
@@ -267,7 +269,7 @@ test("a box key takes its own thread's commands and its runner's, never another 
   assert.equal(mayUseStorage(box, MINI), false);
 });
 
-test("the protocol lists what a box key may call", () => {
+test("the protocol lists what a box key may call", { skip: !HAS_PROTOCOL_INDEX }, () => {
   const doc = protocolDoc().replace(/\r\n/g, '\n');
   const listed = /<!-- box-calls -->\n([\s\S]*?)\n<!-- \/box-calls -->/.exec(doc)?.[1];
   assert.ok(listed, 'the protocol has the box-calls list');

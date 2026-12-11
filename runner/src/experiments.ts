@@ -44,6 +44,8 @@ export type Experiment = {
 
 export const EXPERIMENTS_DIR = path.join(import.meta.dirname, 'experiments');
 
+const KNOWN_SECTIONS = new Set(['what it does', 'lives in', 'taking it out']);
+
 /** One experiment file: `key: value` lines between `---`, then `## ` sections. */
 export function parseExperiment(text: string, file = 'experiment'): Experiment {
   const match = text.replace(/\r\n/g, '\n').match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
@@ -56,7 +58,10 @@ export function parseExperiment(text: string, file = 'experiment'): Experiment {
   const sections: Record<string, string> = {};
   for (const chunk of match[2].split(/^## /m).slice(1)) {
     const [heading, ...body] = chunk.split('\n');
-    sections[heading.trim().toLowerCase()] = body.join('\n').trim();
+    const key = heading.trim().toLowerCase();
+    if (!KNOWN_SECTIONS.has(key)) throw new Error(`${file}: unknown section "## ${heading.trim()}"`);
+    if (key in sections) throw new Error(`${file}: duplicate section "## ${heading.trim()}"`);
+    sections[key] = body.join('\n').trim();
   }
   const need = (value: string | undefined, what: string) => {
     if (!value) throw new Error(`${file}: has no ${what}`);

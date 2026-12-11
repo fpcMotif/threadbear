@@ -13,7 +13,7 @@ Threads another thread started sit indented under it in the sidebar, like sub-ag
 
 ## Lives in
 
-`runner/src/runner/nested.ts` (`holdReport`, `settleHeld`, `takeHeld`, called from `send`, `completeTurn`, `update`, `delete` in `runner.ts`, `deliverWaits` in `runner/hibernation.ts` and the start in `main.ts`); `detached` and `heldReports` on the thread's record (`store.ts`), `detached` on `threads.create` and `threads.update` (`rpc.ts`) and `create_thread`'s `nested`; in the GPUI app, the grouping in `desktop/core` and the sidebar and the "Started by" line in `desktop/gpui`
+`runner/src/runner/nested.ts` (`holdReport`, `settleHeld`, `takeHeld`, called from `send`, `completeTurn`, `update`, `delete` in `runner.ts`, `deliverWaits` in `runner/src/runner/hibernation.ts` and the start in `main.ts`); `detached` and `heldReports` on the thread's record (`store.ts`), `detached` on `threads.create` and `threads.update` (`rpc.ts`) and `create_thread`'s `nested`; in the GPUI app, the grouping in `desktop/core` and the sidebar and the "Started by" line in `desktop/gpui`
 
 ## Taking it out
 

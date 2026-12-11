@@ -108,6 +108,7 @@ fn window_number(window: &Window) -> u64 {
     if let Ok(handle) = HasWindowHandle::window_handle(window) {
         match handle.as_raw() {
             #[allow(
+                clippy::allow_attributes,
                 clippy::unnecessary_cast,
                 reason = "an Xlib window is a c_ulong: 64 bits on a Mac or Linux, 32 on Windows"
             )]

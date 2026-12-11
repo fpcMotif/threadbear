@@ -93,7 +93,11 @@ mod mac {
             }
             tag
         };
-        #[allow(deprecated, reason = "NSSpeechSynthesizer, which still speaks; AVSpeechSynthesizer is the replacement to move to")]
+        #[allow(
+            clippy::allow_attributes,
+            deprecated,
+            reason = "NSSpeechSynthesizer, which still speaks; AVSpeechSynthesizer is the replacement to move to"
+        )]
         static VOICE: Retained<objc2_app_kit::NSSpeechSynthesizer> = objc2_app_kit::NSSpeechSynthesizer::new();
     }
 
@@ -257,6 +261,7 @@ mod mac {
     }
 
     #[allow(
+        clippy::allow_attributes,
         deprecated,
         reason = "NSSpeechSynthesizer, which still speaks; AVSpeechSynthesizer is the replacement to move to"
     )]
@@ -268,6 +273,7 @@ mod mac {
     }
 
     #[allow(
+        clippy::allow_attributes,
         deprecated,
         reason = "NSSpeechSynthesizer, which still speaks; AVSpeechSynthesizer is the replacement to move to"
     )]
@@ -276,6 +282,7 @@ mod mac {
     }
 
     #[allow(
+        clippy::allow_attributes,
         deprecated,
         reason = "NSSpeechSynthesizer, which still speaks; AVSpeechSynthesizer is the replacement to move to"
     )]

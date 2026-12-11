@@ -1,36 +1,16 @@
 # Runner protocol: Patches
 
-Part of the runner protocol. [docs/protocol.md](../protocol.md) has the rules for all of it and which file each section is in.
+Part of the runner protocol. [runner/src/protocol.ts](../../runner/src/protocol.ts) defines the shared wire types and limits.
 
 ## Patches
 
-A thread's folder can give it panels (shown beside the transcript) and
-actions (chips above the composer); see docs/threadbear-design/README.md.
-The runner works them out from the folder (`src/patches.ts`), nothing is
-stored, and they come in the summary's `panels`, `actions` and `patches`,
-so a client learns of them like any other change. The runner reads the
-folder again in the background when the folder changes and otherwise
-every 15 seconds at most (on the next summary it sends), and sends a new
-summary if anything differs, so a `.env.local` that `convex dev` has just
-written, or a patch file the agent has just saved, shows up within
-seconds. A patch file that appears, loads again, breaks or is waiting
-to be trusted after the first read is said in the transcript as a
-`system.note`.
-`tb patch-check <file.ts>...` loads patch files in tb's own process and
-prints each one's load error (a duplicate id, a bad field, a syntax
-error) in the runner's words, or the ids it gives, without waiting for
-the runner to read the folder again. It runs the file's top-level code,
-as the runner's import does, but no command in it, and skips the trust
-check, so a project's patch still waits to be trusted in the app.
+A thread's folder can give it panels (shown beside the transcript), actions (chips above the composer), and turn-end hooks. The runner evaluates them from disk (`runner/src/patches.ts`), stores nothing, and exposes them in `ThreadSummary.panels`, `actions`, and `patches`. The runner rescans when the folder changes (and at most every 15 seconds on summary refreshes), emitting a `system.note` when a patch appears, reloads, breaks, or waits for trust after the first read.
 
-Patches are found by walking up from the thread's folder to the home
-folder (so a thread in a package of a monorepo gets the project's), plus
-`~/.threadbear/patches/` for every folder, plus every folder of every
-project the thread is in (see Projects). Two kinds:
+`tb patch-check <file.ts>...` loads patch files in `tb`'s own process and prints load errors (duplicate ID, bad field, syntax error) or generated IDs without waiting for the runner. It executes top-level code (never commands) and skips the trust gate; project patches still wait to be trusted in the app.
 
-**Patch files**: `.threadbear/patches/<name>.ts` (or `.js`, `.mjs`). The
-runner imports the module (Node runs TypeScript as it is; a changed mtime
-loads it again) and reads its default export:
+**Discovery.** The runner scans from the thread's folder walking up to `~` (so monorepo subpackages inherit repo patches), plus `~/.threadbear/patches/` for every thread, plus every folder of every project the thread belongs to.
+
+**Patch files:** `.threadbear/patches/<name>.ts` (or `.js`, `.mjs`). Node executes TypeScript directly (mtime changes reload the module). Default export shape:
 
 ```ts
 // .threadbear/patches/reseed.ts
@@ -44,37 +24,14 @@ export default {
 }
 ```
 
-A patch file can have an `icon` at the top, an SF Symbol name that goes
-on each of its chips (`icon: "pawprint"`), so a row of chips from several
-patches shows which came from where; an action's own `icon` wins.
-Panels without an icon of their own get it too. Instead of a symbol it
-can be a picture: a path, relative to the patch file or from `~/`, to a
-`.png`, `.svg`, `.icns`, `.pdf` or `.jpg`, or to a `.app` (its icon), sent
-as `iconFile` (absolute) on the patch, its actions and its panels, and
-drawn in full colour. A tool patch uses its tool's own icon this way
-(`icon: "../../icons/tandem.png"`), so its rail button and chips are
-recognisable at a glance. Chips
-are grouped by patch, and a chip's tooltip names its patch.
+**Icons.** A patch, action, or panel can set `icon` to an SF Symbol name (e.g. `"pawprint"`) or a picture path (relative to the patch file or `~/`, pointing to `.png`, `.svg`, `.icns`, `.pdf`, `.jpg`, or a `.app` bundle, resolved to absolute `iconFile`). Patch-level `icon` applies to its actions and panels unless overridden. Chips are grouped by patch with a tooltip naming the patch.
 
-`run` is a command for `actions.run` to run in the thread's folder,
-`prompt` a message it sends instead, and `url` a web page (http or https
-only) the app opens in the browser when the chip is pressed, with
-nothing added to the transcript; exactly one of the three. Use `url`,
-not `run: "open https://..."`, for a link: that leaves an `action.run` in
-the transcript on every press. A panel needs a
-`url` with a scheme, or an `items` function, which makes it a `list`
-panel: rows drawn natively, with no page to serve. `{threadId}` in a
-panel's `url` is the id of the thread it's shown beside, filled in by
-the runner in each thread's summary (`http://127.0.0.1:6427/?thread={threadId}`),
-so the page can tell which thread it's in. A panel's `url` can also be a
-function, called with the same context as `when` (see "Live state") each
-time the patches are read, that returns the page for that thread: a dev
-server's port for each worktree, say. Until it answers, and whenever it
-throws or gives something that isn't a page, the panel isn't sent, and
-the patch's `liveError` says why. A link in a `url` panel's page
-to another site (another scheme, host or port) opens as a link from a
-highlight does, not over the page, and the app pauses a web panel's sound
-and video while it's out of sight.
+**Actions.** Specify exactly one of:
+- `run`: shell command executed by `actions.run` in the thread's folder (logs an `action.run` event).
+- `prompt`: message sent into the thread.
+- `url`: `http`/`https` link opened directly in the browser with nothing added to the transcript (prefer `url` over `run: "open https://..."`).
+
+**Panels.** Specify either `url` (a URL with scheme, or a function receiving live-state context that returns a URL per thread — errors populate `liveError` and hide the panel) or `items` (a native `list` panel). `{threadId}` in a `url` is replaced with the thread's ID. Cross-origin links inside a `url` panel open externally, and web panel media pauses while hidden.
 
 ```ts
   panels: [{
@@ -86,36 +43,9 @@ and video while it's out of sight.
   }],
 ```
 
-`items` gets `{ cwd, threadId, thread, sh }`, where `sh(command)` runs a command
-in `cwd` through a login shell and resolves with what it printed (it
-rejects on a non-zero exit, and on output over 16 MB rather than hand
-back part of it). For a project's patch,
-`sh` runs from the folder holding `.threadbear/` instead, and only scripts
-approved with it (see "Trusting a repo's patches"); `cwd` is still
-where the thread is. It returns `PanelItem`s (or a promise of
-them). Give rows a `section` to group them under headings (rows of one
-section next to each other, in the order you want the groups), and a
-`trailing` for a date or count at the end of the line. A panel can have an `icon`, an SF Symbol name for its button on
-the rail. A hook is a command the runner runs by itself, so in a
-project's patch it's one script in the repo and plain words (see
-"Trusting a repo's patches"):
+`items` receives `{ cwd, threadId, thread, sh }` and returns `PanelItem[]` (or a promise). `sh(command)` runs through a login shell and resolves with stdout (rejects on non-zero exit or output > 16 MB). For a project patch, `sh` runs from the folder containing `.threadbear/` and may only run approved scripts (`trust.md`, "Trusting a repo's patches"); `cwd` remains the thread's folder. Rows support `section` (group heading for consecutive rows) and `trailing` (right-aligned date/count).
 
-```ts
-  hooks: [
-    { title: "Typecheck", on: "turn.end", run: "./scripts/typecheck.sh", edited: "**/*.{ts,tsx}" },
-  ],
-```
-
-**Row toggles.** A list panel can also have `toggle`, a function that
-gets the same context as `items` plus `id` and `on`. A row that `items`
-gives a `toggle` (`{ id, on, icon?, title? }`) gets a switch at the end
-of its title's line: the icon, lit when `on` and faint when not, with
-`title` as its tooltip. A press sends `panels.toggle`, which calls the
-function with the row's `id` and the new `on`, then fills the panel
-again. The patch keeps the state itself (a file it writes, say) and
-`items` reads it back. A row's `toggle` from a panel with no `toggle`
-function is dropped, as pressing it could do nothing. `id` is whatever
-the app sent back, so check it before putting it in a command. Watching a PR for auto-fix, for instance:
+**Row toggles.** A list panel can define `toggle`, receiving the same context as `items` plus `id` and `on`. Rows with `toggle: { id, on, icon?, title? }` render a switch on the title line; pressing calls `panels.toggle`, runs `toggle`, and re-renders `items`. The patch persists state itself. Row toggles on a panel without a `toggle` handler are dropped. Always validate `id` before passing it to commands:
 
 ```ts
   panels: [{
@@ -131,33 +61,13 @@ the app sent back, so check it before putting it in a command. Watching a PR for
   }],
 ```
 
-**Live state.** An action or panel can also have `when` and `badge`,
-functions that get the same `{ cwd, threadId, thread, matched, sh }` as `items`.
-`thread` is `{ title, projects }`, each project `{ id, title }`, so a
-patch in a folder many threads share can turn up in only some of them:
-`when: ({ thread }) => thread.projects.some((p) => p.title === "Acceptance testing")`.
-A rename or a change to its projects reads them again.
-`when` hides it unless it returns something true (a chip that only turns
-up when there's something to do); `badge` returns a count (a number, a
-numeric string or a list, whose length counts), sent as the item's
-`badge` when it's 1 or more and drawn on the chip or rail button. An
-action can also have `label`, which returns the chip's title for now (a
-string, at most 60 characters; "Merge #707"), so the title can carry what
-the chip acts on; nothing, or a throw, keeps the title it was given, and
-its id still comes from that title. The
-runner calls them each time it reads the patches, after every turn, and
-every 20 seconds for an inbox thread that has any. Commands that two of
-them run in the same folder run once per read, and the output is shared
-with every other thread that runs the same command in the same folder
-for 10 seconds (a run still going is joined, not started again), so live
-state should be about the folder, not the thread. One that throws or takes
-over 10 seconds hides its item (a `when`) or gives no badge, and its
-patch's `liveError` says why. A panel can also have `summary`, which
-returns a line or a list of lines (at most four, 120 characters each),
-sent as the panel's `summary`: a tool patch's panels get a card at the
-top of Highlights with the tool's icon, the panel's title and that
-summary (or its `note`), which opens the panel, so a tool's state is in
-the pane that's open by default rather than only on the rail.
+**Live state.** Actions and panels can define `when` and `badge`, actions can define `label`, and panels can define `summary`, all receiving `{ cwd, threadId, thread, matched, sh }` where `thread` is `{ title, projects: { id, title }[] }`:
+- `when`: hides the item unless truthy (re-evaluated on rename or project change).
+- `badge`: returns a number, numeric string, or array (length); shown when ≥ 1.
+- `label`: dynamic chip title (≤ 60 chars; errors/empty keep static `title`; ID still derives from static `title`).
+- `summary`: line or up to 4 lines (≤ 120 chars each); tool-patch panels show a card at the top of Highlights with their icon, title, and `summary` (or `note`).
+
+Live-state callbacks run on patch load, after every turn, and every 20 seconds for inbox threads. Identical `sh` commands in the same folder deduplicate per read and share results across threads for 10 seconds (joining in-flight runs), so live state should reflect folder state rather than thread state. Callbacks throwing or exceeding 10 seconds hide the item (`when`) or omit `badge`, recording `liveError` on the patch.
 
 ```ts
   actions: [{
@@ -168,99 +78,30 @@ the pane that's open by default rather than only on the rail.
   }],
 ```
 
-**Tool patches.** A patch with `appliesTo` (a name glob, or a list of
-them, like `"*.tandem"`; a hidden name like `.storybook` matches only a
-glob that starts with a dot) belongs to a tool, not a place. It applies to a
-thread only where a folder from the thread's own up to (not including) home
-(else from one of its projects' folders) holds a matching name, and runs in
-that folder, whichever folder the patch file came from; home itself is
-skipped so user-level tool config like `~/.storybook` doesn't match every
-thread or shadow a project's own. Besides the usual
-places, the runner looks for tool patches in the `.threadbear/patches/`
-of every project's folders, so a tool's repo can carry its patch: Tandem's
-lives in Tandem's repo, and any video folder with a `.tandem` file gets
-it. The patch's `matched` lists the paths that made it apply, and
-functions get them as `matched` (a folder with two `.tandem` projects
-has two).
+**Tool patches.** A patch with `appliesTo` (glob or list of globs, e.g. `"*.tandem"`; dotfiles require a leading-dot glob) applies to any thread where an ancestor folder below `~` (or a project folder) contains a matching entry, and executes in that matched folder (`~` itself is skipped). Tool patches are also discovered from `.threadbear/patches/` in any project's folders, and receive the matching paths in `matched`.
 
-`on: "turn.end"` (the one trigger so far) runs it after each turn the
-agent completed, in the thread's folder like an action, and its output
-goes into the transcript as an `action.run` with `trigger`. With
-`edited`, only after a turn that edited or wrote a file matching that
-glob (from `edit.diff` paths and Edit and Write calls). `tell` says when
-the result also goes to the agent, as a `user.message` from the runner
-(`origin: "runner"`) that starts a turn: `"failures"` (the default) when
-the command failed, `"always"`, or `"never"`. The message names the hook
-and the patch, carries the last 8 KB of output in a code block, and asks
-the agent to fix it if it's theirs. One hook is told at most twice in a
-row (a hook that keeps failing is then only posted) and a message from
-anyone else starts the count again, so a hook and an agent can't go round
-for ever. A thread archived as its turn ended (`end_turn`'s `archive`, or
-by hand while the hook runs) keeps its worktree until its hooks finish. A
-failure told then brings the thread back, in that worktree. A pass stays
-quiet, whatever `tell` says, and a failure that isn't told (`"never"`, or past
-the limit) is only posted: either way the thread stays archived and the
-cleanup goes ahead. A hook stops at the action timeout (SIGTERM, then SIGKILL
-to its process group), and anything it left running in that group is stopped
-too. A restart
-waits for running hooks, and a thread's hooks hold it on a draining runner. A hook whose folder has gone by the time it finishes gets a
-`system.note` rather than an `action.run`, and isn't told to the agent, as
-its result says nothing about the code.
+**Hooks.** Commands the runner executes automatically; in a project patch, `run` must be a single approved repo script with plain arguments (`trust.md`, "Trusting a repo's patches"):
 
-Ids are the file's name plus a slug of the title
-(`reseed.reseed-dev-db`), and two entries in one file can't share one.
-Panels from different places that would share a title, like the Convex
-dashboards of two of a project's folders, each get their folder's name
-after it (`Convex · web`, or `Convex · apps/web` when the folder names are
-the same too), so their tabs and rail buttons say which is which. A
-file whose export doesn't fit is listed in `patches` with an `error` and
-gives nothing. A project's file only loads once you've trusted its
-repo's patches, once, like installing an editor extension: later edits
-and pulls load without asking, and an agent below Full access can't
-change them (see "Trusting a repo's patches"). It may import only files
-in its own `.threadbear` folder and Node's built-ins (`node:fs`), so put
-shared helpers in `.threadbear/patches/` (a file there that isn't a
-patch, such as `lib/x.ts`), not elsewhere in the repo or in a package.
+```ts
+  hooks: [
+    { title: "Typecheck", on: "turn.end", run: "./scripts/typecheck.sh", edited: "**/*.{ts,tsx}" },
+  ],
+```
+
+- `on: "turn.end"` runs after each completed turn in the thread's folder and logs an `action.run` with `trigger: "turn.end"`.
+- `edited`: optional glob restricting execution to turns that edited/wrote matching files.
+- `tell`: `"failures"` (default), `"always"`, or `"never"`. When triggered, sends a `user.message` (`origin: "runner"`) with the last 8 KB of output to start a fix turn. Consecutive tells per hook are capped at 2 until someone else sends a message.
+- Archived threads retain their worktree until hooks finish; a told failure unarchives the thread in that worktree, while a pass or untold failure keeps it archived and cleans up.
+- Hooks enforce the action timeout (SIGTERM then SIGKILL to the process group), hold runner restarts and draining handovers, and emit a `system.note` (never told) if the folder disappeared.
+
+**IDs, trust & imports.** Entry IDs are `<filename>.<title-slug>` and must be unique within a file; panels from different folders sharing a title are disambiguated with their folder name (`Convex · web`). Invalid exports record `error` in `patches` and emit nothing. Project patches load only after the repo is trusted (`trust.md`), and may only import files inside their own `.threadbear/` directory (e.g. `.threadbear/patches/lib/x.ts`) and `node:*` built-ins.
 
 ### The Convex panel
 
-Convex's own dashboard wants Mike's Convex login, a browser session the
-panel's web view doesn't have. So a client that can shows Convex's
-[embedded dashboard](https://docs.convex.dev/platform-apis/embedded-dashboard)
-instead, `https://dashboard-embedded.convex.dev`, which takes a deployment
-and a deploy key rather than a login: the deployment's pages (data,
-functions, files, schedules, logs, history, settings), without the team's.
-The client gets the key with `panels.convexKey` and answers the page's
-`dashboard-credentials-request` message with `{ type:
-"dashboard-credentials", adminKey, deploymentUrl, deploymentName }`. The
-Mac app does it from a script in that web view alone, which only answers
-on that origin, with a website data store that isn't saved to disk. Open
-in browser opens the selected deployment's full dashboard.
+Clients display Convex's embedded dashboard (`https://dashboard-embedded.convex.dev`) using a per-deployment deploy key instead of a browser login. The client fetches credentials via `panels.convexKey` and answers `dashboard-credentials-request` with `{ type: "dashboard-credentials", adminKey, deploymentUrl, deploymentName }` only on that exact origin, using an ephemeral (non-persisted) web data store.
 
-The Mac panel's deployment menu lists the configured deployment plus
-Development and Production from `panels.convexDeployments`, showing both
-the label and deployment name, after the Convex project's name when the
-panel has one. It remembers the choice on this Mac by
-the configured deployment, so threads in the same project share it.
-Switching changes only the panel; `.env.local` and the runner's mirror
-settings stay as they are. Older runners without the listing method
-keep showing the configured deployment.
+The deployment switcher lists the configured deployment plus Development and Production via `panels.convexDeployments`, remembered per configured deployment without altering `.env.local` or sync settings.
 
-A deploy key is admin of its one deployment, so it never goes into a
-thread's events, the summary, the log or the Convex mirror: only
-`panels.convexKey`'s answer, on the local connection. The runner makes
-one per deployment, named `threadbear-panel-<host>-<6 hex>` (names are unique on a deployment), and Mike can revoke
-it in the deployment's settings on the Convex dashboard (the runner notices
-the next time the panel opens and makes another; the panel's "New deploy
-key" button does it at once).
+**Deploy key secrecy.** Deploy keys grant full admin access to their deployment and must never appear in thread events, summaries, logs, or the Convex mirror — only in the local `panels.convexKey` response. The runner names each key `threadbear-panel-<host>-<6 hex>`, verifies cached keys against `<deployment>[.<region>].convex.cloud/api/check_admin_key`, and replaces revoked keys automatically (or on `renew: true`).
 
-The runner's Convex CLI is signed in once by setup, but a login can be
-missing (a fresh Mac, another runner) or expire. Then `panels.convexKey`
-fails with `-32040` and the Mac panel offers Sign in to Convex instead of
-the CLI's error: it calls `panels.convexLogin`, opens the `url` it answers
-with, shows the `code`, and polls with `check` until it's done, then loads
-the dashboard. The app opens `url` only if it's Convex's own device page
-(`https://auth.convex.dev/device`, no other port or user name): a runner,
-maybe another Mac's, sends it, and any other answer, first or on a later
-`check`, stops the sign-in with that said rather than opening it. `-32041` (the login can't reach the deployment) gets Sign in
-as someone else, the same with `force`. No terminal either way.
+**CLI sign-in flow.** If the runner's Convex CLI is unsigned (`-32040`) or lacks deployment access (`-32041`), the app calls `panels.convexLogin` (`force: true` for `-32041`), opens the returned `url`, shows `code`, and polls with `check: true`. Clients must only open `url` if it is strictly `https://auth.convex.dev/device` (no custom port or username); any other URL aborts sign-in.

@@ -464,6 +464,7 @@ async function supervise(id: string): Promise<void> {
         ...process.env,
         THREADBEAR_HOME: current.home,
         THREADBEAR_AUTOMATION: path.join(dir, 'automation.json'),
+        THREADBEAR_SENTRY: 'off',
         // Out of the Dock and the app switcher, and no window anyone can see
         // unless --visible (scripted.rs).
         // --film leaves it a normal app, in front, so its window draws

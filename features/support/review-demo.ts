@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const picture = (name: string, height = 1520) => ({ path: path.join(root, 'docs/account-picker-design', `${name}.png`), mediaType: 'image/png', width: 2200, height });
+const picture = (name: string, height = 1520) => ({ path: path.join(root, 'mock-runner/fixtures/demo-design-review/media', `${name}.png`), mediaType: 'image/png', width: 2200, height });
 
 export const SHOTS_REVIEW = 'review_shots';
 
@@ -25,7 +25,7 @@ export function shotsReview() {
     recommended: 'B',
     options: [
       { id: 'A', title: 'Auto account', note: 'Keep the menu, add Auto.', image: auto, shots: [{ title: 'Overview', image: auto }, { title: 'Mid-drag', image: picker }, { title: 'Detail', image: pools }] },
-      { id: 'B', title: 'One picker', note: 'One menu, a long one.', image: picker, shots: [{ image: picker }, { image: auto, media: { path: path.join(root, 'docs/account-picker-design/1-auto-account.html'), mediaType: 'text/html' } }, { image: picker, media: { path: path.join(root, 'features/support/review-sound.m4a'), mediaType: 'audio/mp4' } }] },
+      { id: 'B', title: 'One picker', note: 'One menu, a long one.', image: picker, shots: [{ image: picker }, { image: auto, media: { path: path.join(root, 'mock-runner/fixtures/demo-design-review/media/1-auto-account.html'), mediaType: 'text/html' } }, { image: picker, media: { path: path.join(root, 'features/support/review-sound.m4a'), mediaType: 'audio/mp4' } }] },
       { id: 'C', title: 'Account pools', image: pools, url: 'http://localhost:5190/c', shots: [{ image: pools, media: { path: path.join(root, 'site/public/clips/options.mp4'), mediaType: 'video/mp4' } }] },
       { id: 'Today', title: 'Today', reference: true, image: moving, shots: [{ title: 'Overview', image: moving }, { title: 'Mid-drag', image: auto }] },
     ],

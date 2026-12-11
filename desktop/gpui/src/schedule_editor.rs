@@ -1341,11 +1341,17 @@ impl Render for ScheduleEditor {
                 ButtonGroup::new("schedule-when-group")
                     .small()
                     .outline()
-                    .child(Button::new("schedule-once").label("Once").selected(once))
+                    .child(
+                        Button::new("schedule-once")
+                            .label("Once")
+                            .selected(once)
+                            .tooltip("Send once at the chosen time"),
+                    )
                     .child(
                         Button::new("schedule-repeat")
                             .label("Repeat")
-                            .selected(!once),
+                            .selected(!once)
+                            .tooltip("Send on a repeating schedule"),
                     )
                     .on_click(move |picked: &Vec<usize>, _, cx| {
                         let once = picked.contains(&0);

@@ -13,7 +13,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { buildThreadbearTools, guidePath, serverInstructions, type ThreadControl } from '../../src/threadbear-mcp.ts';
+import {
+  buildThreadbearTools,
+  guidePath,
+  LIVE_PAGES_LINE,
+  RICH_BLOCKS_LINE,
+  serverInstructions,
+  WEB_PAGES_LINE,
+  type ThreadControl,
+} from '../../src/threadbear-mcp.ts';
 import { z } from 'zod';
 import { NAMESPACE_DESCRIPTION, toolGuidance, type ToolDefinition } from '../../src/adapters/codex/tools.ts';
 import { worktreeInstructions } from '../../src/worktrees.ts';
@@ -70,8 +78,11 @@ export function measure() {
   const codexDefs = tools('codex', true);
   const codexTools = toolBytes(codexDefs);
   const claudeInstructions = bytes(serverInstructions(SELF, { one: true, bulletReplies: true, projects: true }));
-  // The namespace's own description goes with the tools (dynamicToolSpecs).
-  const codexInstructions = bytes(toolGuidance(codexDefs)) + bytes(NAMESPACE_DESCRIPTION);
+  // Codex's developer_instructions join toolGuidance with main.ts's extraGuidance
+  // (RICH_BLOCKS_LINE + LIVE_PAGES_LINE + WEB_PAGES_LINE), and dynamicToolSpecs
+  // carries NAMESPACE_DESCRIPTION.
+  const codexExtraGuidance = `${RICH_BLOCKS_LINE} ${LIVE_PAGES_LINE} ${WEB_PAGES_LINE}`;
+  const codexInstructions = bytes([toolGuidance(codexDefs), codexExtraGuidance].join('\n\n')) + bytes(NAMESPACE_DESCRIPTION);
   const worktree = bytes(worktreeInstructions({ repo: 'repo', path: '/repo-threads/slot-1', branch: 'thread/00000000', mainCheckout: '/repo', base: '0000000' }));
   return {
     claude: { instructions: claudeInstructions, tools: claudeTools.total, total: claudeInstructions + claudeTools.total },
